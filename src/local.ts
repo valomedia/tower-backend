@@ -24,6 +24,12 @@ type LocalConfig = {
     s3Endpoint: string;
 };
 
+/**
+ * Return local endpoints only when explicitly enabled inside SAM's Lambda runtime.
+ * Disabled local mode returns undefined; incomplete or unsafe configuration throws
+ * instead of silently falling back to cloud services.
+ * The S3 endpoint is browser-facing: handlers presign URLs without contacting storage.
+ */
 export const getLocalConfig = (
     env: Readonly<Record<string, string | undefined>> = process.env
 ): LocalConfig | undefined => {
@@ -45,6 +51,12 @@ export const getLocalConfig = (
     return {dynamodbEndpoint: env.TOWER_LOCAL_DYNAMODB_ENDPOINT, s3Endpoint};
 };
 
+/**
+ * Supply the ACS identity methods used by the handlers without any network requests.
+ * JWT-shaped fixtures carry realistic identity/expiry fields but invalid signatures;
+ * they can be decoded by clients, never used to authorize real calls or media sessions.
+ * Instantiate only after getLocalConfig has validated both local-mode gates.
+ */
 export const createLocalIdentityClient = (): Pick<CommunicationIdentityClient, 'createUser' | 'getToken'> => ({
     async createUser() {
         return {communicationUserId: `8:acs:local-${randomUUID()}`};
@@ -70,6 +82,12 @@ export const createLocalIdentityClient = (): Pick<CommunicationIdentityClient, '
     }
 });
 
+/**
+ * Parse a well-formed UTF-8 Basic token, accepting any username/password pair locally.
+ * This validates syntax, not passwords, and must never authorize production requests.
+ * Invalid tokens return undefined; an empty username maps to local-assistant.
+ * Padded and unpadded canonical Base64 are accepted, but control characters are not.
+ */
 export const getLocalPrincipalId = (token: unknown): string | undefined => {
     if (typeof token !== 'string') {return undefined;}
     const match = token.match(/^Basic +([A-Za-z0-9+/]+={0,2})$/i);

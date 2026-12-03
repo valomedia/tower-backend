@@ -26,6 +26,8 @@ const {region, credentials, bucket, readTemplate, localSettings, createLocalTemp
     tableDefinitions, isolatedEnvironment} = require('./local-config');
 const {startLocalProxy} = require('./local-proxy');
 
+// Smithy only warns on requestTimeout unless throwOnRequestTimeout is enabled.
+// Both the connection and a connected-but-silent service must have bounded waits.
 const bootstrapRequestHandler = {connectionTimeout: 1000, requestTimeout: 2000, throwOnRequestTimeout: true};
 
 // renovate: datasource=docker depName=amazon/dynamodb-local
@@ -33,6 +35,12 @@ const dynamodbImage = 'amazon/dynamodb-local:3.3.0';
 // renovate: datasource=docker depName=adobe/s3mock
 const s3Image = 'adobe/s3mock:5.1.0';
 
+/**
+ * Run a command and resolve with trimmed stdout, or reject on failure/cancellation.
+ * On POSIX, own a process group so stopping npm or SAM also stops their descendants.
+ * Cancellation and timeouts wait for SIGTERM/SIGKILL escalation before callers clean up.
+ * Inherited stdio is for interactive build/SAM logs and does not capture output.
+ */
 function run(command, args, {signal, inherit = false, timeout = 0, ...options} = {}) {
     signal?.throwIfAborted();
     return new Promise((resolve, reject) => {
@@ -84,6 +92,12 @@ function run(command, args, {signal, inherit = false, timeout = 0, ...options} =
     });
 }
 
+/**
+ * Retry transient startup failures until ready, interrupted, or past the deadline.
+ * The check callback must pass its supplied signal to every in-flight request;
+ * the deadline cannot cancel a callback that ignores it.
+ * Preserve the last service error as the timeout's cause for startup diagnostics.
+ */
 async function waitUntilReady(name, check, signal, timeout = 90_000) {
     const deadline = new AbortController();
     const readinessSignal = AbortSignal.any([signal, deadline.signal]);
@@ -112,6 +126,12 @@ async function waitUntilReady(name, check, signal, timeout = 90_000) {
     }
 }
 
+/**
+ * Remove services and interrupted Lambda containers belonging to a single launch.
+ * The network must be exclusive to this run: all attached containers are removed.
+ * Cleanup is bounded per command, attempts every resource, and aggregates failures.
+ * The injectable executor allows ownership and failure paths to be tested without Docker.
+ */
 async function removeDockerResources(containers, network, execute = run) {
     const errors = [];
     async function remove(args) {
@@ -130,6 +150,11 @@ async function removeDockerResources(containers, network, execute = run) {
     if (errors.length) {throw new Error(`Local Docker cleanup failed:\n${errors.join('\n')}`);}
 }
 
+/**
+ * Build handlers, bootstrap empty storage, then run SAM behind the browser adapter.
+ * A single abort signal stops startup/SAM, while finally cleans up independently.
+ * Each launch owns a unique directory and network; no persistent data is reused.
+ */
 async function main() {
     const root = path.resolve(__dirname, '..');
     const settings = localSettings();

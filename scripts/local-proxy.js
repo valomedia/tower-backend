@@ -18,6 +18,7 @@
 
 const http = require('node:http');
 
+/** Strip hop-by-hop headers, including names nominated by the Connection header. */
 function endToEndHeaders(headers) {
     const excluded = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
         'te', 'trailer', 'transfer-encoding', 'upgrade',
@@ -25,6 +26,12 @@ function endToEndHeaders(headers) {
     return Object.fromEntries(Object.entries(headers).filter(([name]) => !excluded.has(name)));
 }
 
+/**
+ * Stream loopback HTTP traffic to SAM, which still owns routing and authorization.
+ * Supply browser-facing Basic challenges and credentialed CORS even on gateway errors.
+ * The returned close() forcibly closes active streams and the upstream connection pool
+ * so launcher shutdown does not wait for clients to disconnect.
+ */
 async function startLocalProxy({port, samPort, origin}) {
     const agent = new http.Agent();
     const corsHeaders = {'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true'};

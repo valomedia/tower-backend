@@ -476,10 +476,11 @@ export const createImageDownloadUrlHandler: Handler = async (event) => {
 
 // noinspection JSUnusedGlobalSymbols
 /**
- * Authorize the request based on basic authentication.
+ * Authorize the request based on Basic authentication.
  *
- * This will throw a request's authorization token against the auth url, authorizing the request, if the response has a
- * HTTP status code of 200.
+ * Production sends the authorization token to the auth URL in an HTTPS HEAD request
+ * and grants access only for HTTP 200.
+ * Gated SAM local mode accepts any well-formed Basic credentials without an auth-service call.
  *
  * @param event     The event object containing the authorization token from the request.
  */
@@ -730,8 +731,9 @@ const logAbandonment = async (caller: string, startDateTime: Date, endDateTime: 
 /**
  * Send a confirmation e-mail to a user who has just added or changed their e-mail address.
  *
- * If no from-address is configured, sending is silently skipped (allowing deployments to opt out of e-mail entirely).
- * Otherwise, any failure from SES is propagated to the caller, so the calling handler can decide how to surface it.
+ * Gated SAM local mode never creates an SES client and silently skips sending.
+ * In production, a missing from-address skips sending with a warning.
+ * Otherwise, SES failures propagate so the calling handler can decide how to surface them.
  *
  * @param recipient  The address to send the confirmation to.
  */

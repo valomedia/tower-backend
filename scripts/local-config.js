@@ -34,10 +34,12 @@ const schema = yaml.DEFAULT_SCHEMA.extend(
     )
 );
 
+/** Parse the deployment template without losing the CloudFormation references SAM needs. */
 function readTemplate(source) {
     return yaml.load(source, {schema});
 }
 
+/** Read only opt-in launcher settings; deployment env and secrets files are never loaded. */
 function localSettings(env = process.env) {
     const port = Number(env.TOWER_LOCAL_PORT || 3001);
     const samPort = Number(env.TOWER_LOCAL_SAM_PORT || 3002);
@@ -57,6 +59,11 @@ function localSettings(env = process.env) {
     return {port, samPort, s3Port, origin};
 }
 
+/**
+ * Clone the deployment template for SAM local, preserving routes and authorizers.
+ * Replace cloud resources and credentials with disposable local equivalents.
+ * The input remains unchanged; the returned template must never be deployed.
+ */
 function createLocalTemplate(template, buildPath, settings) {
     const local = structuredClone(template);
     delete local.Conditions;
@@ -103,6 +110,10 @@ function createLocalTemplate(template, buildPath, settings) {
     return local;
 }
 
+/**
+ * Derive CreateTable inputs from the deployment schema, using logical IDs as local names.
+ * Copy only DynamoDB API properties, not CloudFormation-only settings such as TTL.
+ */
 function tableDefinitions(template) {
     const properties = ['AttributeDefinitions', 'KeySchema', 'BillingMode', 'GlobalSecondaryIndexes',
         'LocalSecondaryIndexes', 'ProvisionedThroughput'];
@@ -115,6 +126,11 @@ function tableDefinitions(template) {
         }));
 }
 
+/**
+ * Keep process tools/Docker settings but remove ambient AWS, SAM and deployment configuration.
+ * The caller must create empty aws-config and aws-credentials files in directory first.
+ * Dummy credentials and disabled metadata lookup prevent SAM from discovering cloud accounts.
+ */
 function isolatedEnvironment(environmentNames, directory, env = process.env) {
     const isolated = Object.fromEntries(Object.entries(env).filter(([name]) =>
         !/^(AWS_|SAM_|TOWER_LOCAL)/.test(name) && !environmentNames.includes(name)
