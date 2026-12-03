@@ -82,8 +82,16 @@ Do not read or print secret files unless the task explicitly requires it.
 - Local mocks require both `TOWER_LOCAL=true` and `AWS_SAM_LOCAL=true`.
   Keep arbitrary-password authentication and cloud-service mocks out of the deployment template.
   Never load deployment env/secrets files in the local launcher.
-- `.devcontainer/docker/devcontainer.json` is the opt-in privileged DinD configuration.
-  Keep DinD out of the standard devcontainer.
+- `.devcontainer/docker/devcontainer.json` is the opt-in Docker-outside-of-Docker configuration.
+  It shares the host socket and host networking; it does not need privileged mode.
+  Keep Docker access out of the standard devcontainer.
+- Local SAM `CodeUri` must stay relative to the generated template.
+  `TOWER_LOCAL_HOST_WORKSPACE` maps that template directory with `--docker-volume-basedir`
+  so a host daemon mounts the host build, not a devcontainer-only path.
+  Keep SAM API/runtime and storage ports on loopback; only the devcontainer uses host networking.
+- On the shared daemon, cleanup selects services/networks by the unique `tower.local.run` label
+  and SAM Lambda containers by both their label and that run's network ID.
+  Never remove unrelated attachments or prune shared Docker resources.
 - `npm test` includes static local configuration and runtime-mock checks.
   Actual SAM/Docker networking, image transfers, and restart reset need the README smoke test.
 

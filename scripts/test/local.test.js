@@ -22,7 +22,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const {setTimeout: delay} = require('node:timers/promises');
-const {readTemplate, localSettings, createLocalTemplate, tableDefinitions, isolatedEnvironment} = require('../local-config');
+const {readTemplate, localSettings, createLocalTemplate, tableDefinitions, isolatedEnvironment,
+    samArguments} = require('../local-config');
 const {run, waitUntilReady, removeDockerResources} = require('../local');
 
 const root = path.resolve(__dirname, '../..');
@@ -38,14 +39,14 @@ function references(value) {
 
 test('local template preserves routes, authorizer and runtime without deployable storage or secrets', () => {
     const before = structuredClone(template);
-    const generated = createLocalTemplate(template, path.join(root, 'build'), settings);
+    const generated = createLocalTemplate(template, '../../build', settings);
     const functions = Object.entries(template.Resources).filter(([, resource]) => resource.Type === 'AWS::Serverless::Function');
     assert.equal(Object.keys(generated.Resources).length, functions.length + 1);
     for (const [name, resource] of functions) {
         const local = generated.Resources[name];
         assert.equal(local.Properties.Handler, resource.Properties.Handler);
         assert.deepEqual(local.Properties.Events, resource.Properties.Events);
-        assert.equal(local.Properties.CodeUri, path.join(root, 'build'));
+        assert.equal(local.Properties.CodeUri, '../../build');
         assert.equal(local.Properties.Policies, undefined);
     }
     assert.deepEqual(generated.Resources.TowerApi.Properties.Auth, template.Resources.TowerApi.Properties.Auth);
@@ -105,6 +106,7 @@ test('SAM environment ignores ambient cloud credentials, config and deployment v
         AWS_SHARED_CREDENTIALS_FILE: '/some/credentials', AWS_CONTAINER_CREDENTIALS_FULL_URI: 'http://example.test',
         AWS_WEB_IDENTITY_TOKEN_FILE: '/some/token', AWS_ENDPOINT_URL: 'https://example.test',
         SAM_CLI_TELEMETRY: '1', TOWER_LOCAL: 'false', TOWER_LOCAL_S3_ENDPOINT: 'https://example.test',
+        TOWER_LOCAL_HOST_WORKSPACE: '/host/workspace',
         AUTH_URL: 'https://example.test', COMMUNICATION_SERVICES_ACCESSKEY: 'test-acs', MAIL_FROM_ADDRESS: 'test@example.test'
     });
     const env = isolatedEnvironment(Object.keys(template.Globals.Function.Environment.Variables), '/local', source);
@@ -119,6 +121,7 @@ test('SAM environment ignores ambient cloud credentials, config and deployment v
     assert.equal(env.SAM_CLI_TELEMETRY, '0');
     for (const name of ['AWS_PROFILE', 'AWS_SESSION_TOKEN', 'AWS_CONTAINER_CREDENTIALS_FULL_URI',
         'AWS_WEB_IDENTITY_TOKEN_FILE', 'AWS_ENDPOINT_URL', 'TOWER_LOCAL', 'TOWER_LOCAL_S3_ENDPOINT',
+        'TOWER_LOCAL_HOST_WORKSPACE',
         'AUTH_URL', 'COMMUNICATION_SERVICES_ACCESSKEY', 'MAIL_FROM_ADDRESS']) {
         assert.equal(env[name], undefined, name);
     }
@@ -146,21 +149,65 @@ test('local settings validate ports and a single CORS origin', () => {
     }
 });
 
-test('opt-in DinD devcontainer reuses the default Dockerfile without host socket or credential mounts', () => {
+test('opt-in DooD devcontainer shares host loopback without privileged mode or credential mounts', () => {
     const directory = path.join(root, '.devcontainer/docker');
     const config = JSON.parse(fs.readFileSync(path.join(directory, 'devcontainer.json'), 'utf8'));
     assert.equal(config.name, '${containerWorkspaceFolderBasename}');
     assert.ok(fs.existsSync(path.resolve(directory, config.build.dockerfile)));
     assert.equal(path.resolve(directory, config.build.context), root);
-    assert.ok(config.features['ghcr.io/devcontainers/features/docker-in-docker:2']);
-    assert.equal(config.mounts, undefined);
-    assert.equal(config.runArgs, undefined);
+    assert.ok(config.features['ghcr.io/devcontainers/features/docker-outside-of-docker:1']);
+    assert.equal(config.features['ghcr.io/devcontainers/features/docker-in-docker:2'], undefined);
+    assert.equal(config.privileged, undefined);
+    assert.equal(config.mounts, undefined); // The official feature supplies only the Docker socket mount.
+    assert.deepEqual(config.runArgs, ['--network=host']);
+    assert.deepEqual(config.containerEnv, {TOWER_LOCAL_HOST_WORKSPACE: '${localWorkspaceFolder}'});
     assert.ok(config.customizations.vscode);
     assert.ok(config.customizations.jetbrains);
-    assert.deepEqual(config.forwardPorts, [settings.port, settings.s3Port]);
-    assert.ok(config.portsAttributes['4569'].requireLocalPort);
+    assert.equal(config.forwardPorts, undefined); // Host-loopback listeners need no IDE tunnels.
+    assert.equal(config.otherPortsAttributes.onAutoForward, 'ignore');
     const standard = JSON.parse(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8'));
     assert.equal(standard.features['ghcr.io/devcontainers/features/docker-in-docker:2'], undefined);
+    assert.equal(standard.features['ghcr.io/devcontainers/features/docker-outside-of-docker:1'], undefined);
+});
+
+test('native SAM arguments keep API and Lambda runtime ports on loopback', () => {
+    const directory = path.join(root, '.local/run-test');
+    assert.deepEqual(samArguments(root, directory, settings, 'tower-run', {}), [
+        'local', 'start-api', '--template', path.join(directory, 'template.json'),
+        '--config-file', path.join(directory, 'samconfig.toml'), '--region', 'eu-central-1',
+        '--host', '127.0.0.1', '--port', '3002', '--container-host', '127.0.0.1',
+        '--container-host-interface', '127.0.0.1', '--docker-network', 'tower-run'
+    ]);
+    const generated = createLocalTemplate(template, path.relative(directory, path.join(root, 'build')), settings);
+    assert.equal(path.resolve(directory, generated.Resources.BasicAuthLambda.Properties.CodeUri), path.join(root, 'build'));
+});
+
+test('DooD remaps relative CodeUri to the host workspace without changing SAM input paths', () => {
+    const directory = path.join(root, '.local/run-test');
+    const env = {TOWER_LOCAL_HOST_WORKSPACE: '/home/developer/Tower Backend'};
+    const args = samArguments(root, directory, settings, 'tower-run', env);
+    assert.deepEqual(args.slice(0, -2), samArguments(root, directory, settings, 'tower-run', {}));
+    assert.deepEqual(args.slice(-2), ['--docker-volume-basedir', '/home/developer/Tower Backend/.local/run-test']);
+    const generated = createLocalTemplate(template, path.relative(directory, path.join(root, 'build')), settings);
+    for (const resource of Object.values(generated.Resources)) {
+        if (resource.Type !== 'AWS::Serverless::Function') {continue;}
+        assert.equal(path.isAbsolute(resource.Properties.CodeUri), false);
+        assert.equal(path.posix.resolve(args.at(-1), resource.Properties.CodeUri), '/home/developer/Tower Backend/build');
+    }
+    assert.equal(samArguments(root, directory, settings, 'tower-run',
+        {TOWER_LOCAL_HOST_WORKSPACE: '/home/developer/Tower Backend/'}).at(-1), args.at(-1));
+});
+
+test('DooD rejects ambiguous host paths and template directories outside the workspace', () => {
+    const directory = path.join(root, '.local/run-test');
+    for (const host of ['', '.', 'relative/path', 'C:\\tower', '//server/share', '/host/with\\backslash', '/host\npath']) {
+        assert.throws(() => samArguments(root, directory, settings, 'tower-run',
+            {TOWER_LOCAL_HOST_WORKSPACE: host}), /absolute POSIX host workspace path/);
+    }
+    for (const outside of [path.dirname(root), `${root}-other/run`]) {
+        assert.throws(() => samArguments(root, outside, settings, 'tower-run',
+            {TOWER_LOCAL_HOST_WORKSPACE: '/host/tower'}), /inside the workspace/);
+    }
 });
 
 test('process runner propagates startup and command failures', async () => {
@@ -215,33 +262,72 @@ test('cancellation also stops descendants after the direct child exits', {skip: 
     }
 });
 
-test('cleanup removes only owned services and Lambda containers on the unique run network', async () => {
+test('cleanup discovers owned services and scopes SAM cleanup to the labelled network ID', async () => {
     const calls = [];
-    const containers = ['tower-run-db', 'tower-run-s3'];
-    await removeDockerResources(containers, 'tower-run', async (command, args, options) => {
+    await removeDockerResources('tower-run', async (command, args, options) => {
         assert.equal(command, 'docker');
         assert.equal(options.timeout, 15_000);
         calls.push(args);
-        return args[0] === 'ps' ? 'lambda-one\nlambda-two' : '';
+        if (args[1] === 'ls') {return 'network-id';}
+        if (args[0] === 'ps') {return args.includes('network=network-id') ? 'lambda-one\nlambda-two' : 's3-id\ndb-id';}
+        return '';
     });
     assert.deepEqual(calls, [
-        ['rm', '--force', 'tower-run-s3'],
-        ['rm', '--force', 'tower-run-db'],
-        ['ps', '--all', '--quiet', '--filter', 'network=tower-run'],
+        ['ps', '--all', '--quiet', '--no-trunc', '--filter', 'label=tower.local.run=tower-run'],
+        ['rm', '--force', 's3-id', 'db-id'],
+        ['network', 'ls', '--quiet', '--no-trunc', '--filter', 'label=tower.local.run=tower-run'],
+        ['ps', '--all', '--quiet', '--no-trunc', '--filter', 'network=network-id', '--filter', 'label=sam.cli.container.type=lambda'],
         ['rm', '--force', 'lambda-one', 'lambda-two'],
-        ['network', 'rm', 'tower-run']
+        ['network', 'rm', 'network-id']
     ]);
-    assert.deepEqual(containers, ['tower-run-db', 'tower-run-s3']);
+});
+
+test('cleanup tolerates absent resources and recovers a service created before startup was cancelled', async () => {
+    for (const service of ['', 'interrupted-create-id']) {
+        const calls = [];
+        await removeDockerResources('tower-run', async (_command, args) => {
+            calls.push(args);
+            return args[0] === 'ps' ? service : '';
+        });
+        assert.deepEqual(calls.filter(args => args[0] === 'rm'), service ? [['rm', '--force', service]] : []);
+        assert.equal(calls.some(args => args[0] === 'network' && args[1] === 'rm'), false);
+    }
+});
+
+test('cleanup preserves unrelated attachments and other runs on the shared daemon', async () => {
+    const containers = [
+        {id: 'owned-db', network: 'owned-network', labels: ['tower.local.run=tower-run']},
+        {id: 'owned-s3', network: 'bridge', labels: ['tower.local.run=tower-run']},
+        {id: 'owned-lambda', network: 'owned-network', labels: ['sam.cli.container.type=lambda']},
+        {id: 'devcontainer', network: 'owned-network', labels: []},
+        {id: 'other-lambda', network: 'other-network', labels: ['sam.cli.container.type=lambda']},
+        {id: 'other-db', network: 'other-network', labels: ['tower.local.run=another-run']}
+    ];
+    const removed = new Set();
+    await assert.rejects(removeDockerResources('tower-run', async (_command, args) => {
+        if (args[0] === 'ps') {
+            const filters = args.filter((_, index) => args[index - 1] === '--filter');
+            return containers.filter(container => !removed.has(container.id) && filters.every(filter =>
+                filter.startsWith('network=') ? container.network === filter.slice(8) : container.labels.includes(filter.slice(6))
+            )).map(container => container.id).join('\n');
+        }
+        if (args[0] === 'rm') {args.slice(2).forEach(id => removed.add(id));}
+        if (args[1] === 'ls') {return 'owned-network';}
+        if (args[0] === 'network' && args[1] === 'rm') {throw new Error('network has unrelated attachments');}
+        return '';
+    }), /network has unrelated attachments/);
+    assert.deepEqual([...removed], ['owned-db', 'owned-s3', 'owned-lambda']);
 });
 
 test('cleanup attempts remaining resources and reports failures', async () => {
     const calls = [];
-    await assert.rejects(removeDockerResources(['tower-run-db'], 'tower-run', async (_command, args) => {
+    await assert.rejects(removeDockerResources('tower-run', async (_command, args) => {
         calls.push(args);
-        if (args.includes('tower-run-db')) {throw new Error('cannot remove database');}
+        if (args[0] === 'ps') {throw new Error('cannot list containers');}
+        if (args[1] === 'ls') {return 'network-id';}
         return '';
-    }), /cleanup failed.*cannot remove database/s);
-    assert.deepEqual(calls.at(-1), ['network', 'rm', 'tower-run']);
+    }), /cleanup failed.*cannot list containers/s);
+    assert.deepEqual(calls.at(-1), ['network', 'rm', 'network-id']);
 });
 
 test('readiness retries transient failures and respects cancellation', async () => {

@@ -63,8 +63,9 @@ function localSettings(env = process.env) {
  * Clone the deployment template for SAM local, preserving routes and authorizers.
  * Replace cloud resources and credentials with disposable local equivalents.
  * The input remains unchanged; the returned template must never be deployed.
+ * codeUri is relative to the generated template, so SAM can remap it to the Docker host.
  */
-function createLocalTemplate(template, buildPath, settings) {
+function createLocalTemplate(template, codeUri, settings) {
     const local = structuredClone(template);
     delete local.Conditions;
     delete local.Outputs;
@@ -83,7 +84,7 @@ function createLocalTemplate(template, buildPath, settings) {
         if (resource.Type === 'AWS::DynamoDB::Table') {values[name] = name;}
         if (resource.Type === 'AWS::S3::Bucket') {values[name] = bucket;}
         if (resource.Type === 'AWS::Serverless::Function') {
-            resource.Properties.CodeUri = path.resolve(buildPath);
+            resource.Properties.CodeUri = codeUri;
             delete resource.Properties.Policies;
         } else if (resource.Type !== 'AWS::Serverless::Api') {
             delete local.Resources[name];
@@ -148,5 +149,32 @@ function isolatedEnvironment(environmentNames, directory, env = process.env) {
     };
 }
 
+/**
+ * Keep both SAM's API and Docker-published Lambda runtime ports on host loopback.
+ * In the host-networked DooD devcontainer, translate the template's base directory
+ * to the host workspace; relative CodeUri values then mount the host's build output.
+ * Do not translate paths used by SAM itself to read the template or AWS config files.
+ */
+function samArguments(root, directory, settings, network, env = process.env) {
+    const args = ['local', 'start-api', '--template', path.join(directory, 'template.json'),
+        '--config-file', path.join(directory, 'samconfig.toml'), '--region', region,
+        '--host', '127.0.0.1', '--port', String(settings.samPort),
+        '--container-host', '127.0.0.1', '--container-host-interface', '127.0.0.1',
+        '--docker-network', network];
+    const hostWorkspace = env.TOWER_LOCAL_HOST_WORKSPACE;
+    if (hostWorkspace !== undefined) {
+        // The optional devcontainer runs Linux; Windows hosts must open a WSL workspace.
+        if (!hostWorkspace.startsWith('/') || hostWorkspace.startsWith('//') || /[\\\x00-\x1f]/.test(hostWorkspace)) {
+            throw new Error('TOWER_LOCAL_HOST_WORKSPACE must be an absolute POSIX host workspace path (use WSL on Windows)');
+        }
+        const relative = path.relative(root, directory);
+        if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+            throw new Error('Local template directory must be inside the workspace');
+        }
+        args.push('--docker-volume-basedir', path.posix.join(hostWorkspace, ...relative.split(path.sep)));
+    }
+    return args;
+}
+
 module.exports = {region, credentials, bucket, readTemplate, localSettings, createLocalTemplate,
-    tableDefinitions, isolatedEnvironment};
+    tableDefinitions, isolatedEnvironment, samArguments};

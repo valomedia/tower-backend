@@ -6,20 +6,14 @@
   },
   "features": {
     "ghcr.io/devcontainers/features/aws-cli:1": {},
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
   },
-  "forwardPorts": [3001, 4569],
-  "portsAttributes": {
-    "3001": {
-      "label": "Local Tower API (insecure)",
-      "onAutoForward": "notify",
-      "requireLocalPort": true
-    },
-    "4569": {
-      "label": "Local image storage (insecure)",
-      "onAutoForward": "silent",
-      "requireLocalPort": true
-    }
+  "runArgs": ["--network=host"],
+  "containerEnv": {
+    "TOWER_LOCAL_HOST_WORKSPACE": "${localWorkspaceFolder}"
+  },
+  "otherPortsAttributes": {
+    "onAutoForward": "ignore"
   },
   "postCreateCommand": "npm ci && npm ci --prefix src",
   "customizations": {
