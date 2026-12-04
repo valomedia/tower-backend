@@ -17,7 +17,10 @@
  */
 
 import type {CommunicationIdentityClient} from '@azure/communication-identity';
+import {DynamoDBClient} from '@aws-sdk/client-dynamodb';
+import {S3Client} from '@aws-sdk/client-s3';
 import {randomUUID} from 'node:crypto';
+import type {HandlerDependencies} from './dependencies';
 
 type LocalConfig = {
     dynamodbEndpoint: 'http://dynamodb:8000';
@@ -49,6 +52,22 @@ export const getLocalConfig = (
     }
 
     return {dynamodbEndpoint: env.TOWER_LOCAL_DYNAMODB_ENDPOINT, s3Endpoint};
+};
+
+// Called only after getLocalConfig validates the SAM gates and loopback endpoints.
+export const createLocalDependencies = (config: LocalConfig): HandlerDependencies => {
+    const options = {region: process.env.AWS_REGION!, credentials: {accessKeyId: 'local', secretAccessKey: 'local'}};
+    return {
+        ddb: new DynamoDBClient({...options, endpoint: config.dynamodbEndpoint}),
+        s3: new S3Client({...options, endpoint: config.s3Endpoint, forcePathStyle: true}),
+        communicationIdentityClient: createLocalIdentityClient(),
+        async authenticate(token) {
+            const principalId = getLocalPrincipalId(token);
+            if (!principalId) {throw 'Unauthorized';}
+            return principalId;
+        },
+        async sendEmailConfirmation() {}
+    };
 };
 
 /**

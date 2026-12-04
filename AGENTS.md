@@ -11,7 +11,9 @@ and Azure Communication Services integration.
 
 ## Layout
 
-- `src/handlers.ts` contains the exported Lambda handlers.
+- `src/handlers.ts` composes the exported Lambda handlers.
+  `src/application.ts` creates them from injected dependencies;
+  `src/dependencies.ts` selects cloud services or the gated mocks in `src/local.ts`.
 - `src/helpers.ts` and `src/types.ts` contain shared helper logic and data shapes.
 - `src/test/` contains Node test-runner tests for helper behavior.
 - `template.yaml` defines the SAM application and handler wiring.
@@ -79,6 +81,7 @@ Do not read or print secret files unless the task explicitly requires it.
   Smithy's `requestTimeout` otherwise only warns.
   Readiness checks must pass their deadline-linked signal to in-flight SDK requests.
 - Local mocks require both `TOWER_LOCAL=true` and `AWS_SAM_LOCAL=true`.
+  Select dependencies before creating clients; keep local-mode branches out of application handlers.
   Keep arbitrary-password authentication and cloud-service mocks out of the deployment template.
   Never load deployment env/secrets files in the local launcher.
 - `.devcontainer/docker/devcontainer.json` is the opt-in Docker-outside-of-Docker configuration.
