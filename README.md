@@ -9,7 +9,7 @@ with disposable DynamoDB Local and S3Mock containers:
 
 ```sh
 npm ci
-npm run local
+npm start
 ```
 
 Prerequisites: Node.js 24, npm, a running local Docker daemon,
@@ -21,7 +21,7 @@ The API listens at `http://127.0.0.1:3001`, without a stage prefix.
 A local-only adapter forwards requests to SAM on loopback port 3002,
 adding the Basic-auth challenge and credentialed CORS headers that SAM omits on gateway errors.
 Routes, authorizers, and handlers still run in SAM.
-Restart `npm run local` after source changes to rebuild.
+Restart `npm start` after source changes to rebuild.
 
 **Local mode is intentionally insecure.**
 Any Basic-auth username/password pair is accepted;
@@ -57,7 +57,7 @@ Never deploy the generated local template.
 ### Docker-outside-of-Docker devcontainer (opt-in)
 
 Select `.devcontainer/docker/devcontainer.json` when opening the repository
-in a devcontainer, then run `npm run local` inside it.
+in a devcontainer, then run `npm start` inside it.
 This reuses the normal Dockerfile (Node.js and SAM)
 and the host daemon through the official Docker-outside-of-Docker feature.
 It does not run a nested daemon or request privileged mode.
@@ -106,7 +106,7 @@ Only these launcher options are read from the shell:
 For example, for a frontend on port 5173:
 
 ```sh
-TOWER_LOCAL_ORIGIN=http://localhost:5173 npm run local
+TOWER_LOCAL_ORIGIN=http://localhost:5173 npm start
 ```
 
 Point the frontend API endpoint or development proxy at `http://127.0.0.1:3001`, not the internal SAM port.

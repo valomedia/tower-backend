@@ -68,7 +68,7 @@ Do not read or print secret files unless the task explicitly requires it.
 
 ## Local Development
 
-- `npm run local` builds the handlers and starts `sam local start-api`
+- `npm start` builds the handlers and starts `sam local start-api`
   with disposable DynamoDB Local and S3Mock containers.
   It requires Docker and SAM; it does not deploy resources.
 - `scripts/local-config.js` derives local routes and table schemas from `template.yaml`.
