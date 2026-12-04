@@ -4,188 +4,52 @@ AWS SAM backend for Tower.
 
 ## Local development
 
-Run the real Lambda handlers through `sam local start-api`,
-with disposable DynamoDB Local and S3Mock containers:
+Requires Node.js 24, npm, Docker, and AWS SAM CLI 1.171.0+.
+No cloud credentials or assistant accounts are needed.
 
 ```sh
 npm ci
 npm start
 ```
 
-Prerequisites: Node.js 24, npm, a running local Docker daemon,
-and AWS SAM CLI 1.171.0 or newer
-(the devcontainer pins a suitable version with Node.js 24, authorizers, and Lambda container labels).
-AWS/Azure accounts, credentials, and assistant accounts are not needed.
-The first launch downloads container images and installs/builds the Lambda dependencies.
-The API listens at `http://127.0.0.1:3001`, without a stage prefix.
-A local-only adapter forwards requests to SAM on loopback port 3002,
-adding the Basic-auth challenge and credentialed CORS headers that SAM omits on gateway errors.
-Routes, authorizers, and handlers still run in SAM.
-Restart `npm start` after source changes to rebuild.
+Point your frontend at `http://127.0.0.1:3001` (no stage prefix).
+Any Basic-auth username/password works; use invented credentials.
+If the browser does not prompt, open `/assistanceToken` at that address first.
+ACS is mocked (no real calls), email is disabled, and images use S3Mock.
+Each start builds the handlers and creates empty disposable storage.
+Restart after source changes; Ctrl+C stops the server and removes its containers.
 
-**Local mode is intentionally insecure.**
-Any Basic-auth username/password pair is accepted;
-use invented credentials, not real passwords.
-The username identifies the assistant for queue and meeting operations.
-ACS identities/tokens are fake: no calls or media sessions can be established.
-Clients using the ACS calling SDK may also need a client-side mock
-if they require a working ACS connection before displaying their UI.
-Confirmation email is disabled.
-Image upload/download URLs point to S3Mock on `http://127.0.0.1:4569`;
-S3Mock accepts presigned URLs but does not enforce their signatures or expiry.
-Do not expose any of these ports publicly or use real personal data.
-
-Each launch creates an isolated Docker network, an empty in-memory database,
-and empty image storage.
-The launcher derives table keys/indexes and API routes from `template.yaml`,
-so all SAM Lambda containers share the same local data.
-Ctrl+C, SIGTERM, startup failure, or SAM exit triggers cleanup.
-After a forced kill, follow the run-scoped recovery steps below;
-SAM processes and Lambda containers can survive independently of the launcher.
-Even after a crash, a new launch never reuses the old database.
-DynamoDB Local does not perform background TTL deletion;
-the backend still filters expired assistance requests.
-
-The launcher does not load `.env*` or `.secrets*`,
-uses dummy AWS credentials and isolated AWS configuration files,
-and does not deploy anything.
-The generated template under ignored `.local/` enables `TOWER_LOCAL=true`;
-the handlers additionally require SAM's `AWS_SAM_LOCAL=true` before using mocks.
-The deployment template and normal production behavior are unchanged.
-Never deploy the generated local template.
-
-### Docker-outside-of-Docker devcontainer (opt-in)
-
-Select `.devcontainer/docker/devcontainer.json` when opening the repository
-in a devcontainer, then run `npm start` inside it.
-This reuses the normal Dockerfile (Node.js and SAM)
-and the host daemon through the official Docker-outside-of-Docker feature.
-It does not run a nested daemon or request privileged mode.
-**Access to the host Docker socket grants control over the host daemon and its containers.**
-Use this only with trusted code and a development Docker host;
-Docker-outside-of-Docker is not a security boundary.
-The standard `.devcontainer/devcontainer.json` remains unchanged.
-No cloud credentials are mounted.
-
-The opt-in container uses host networking so the launcher can reach Docker's
-loopback-published database, S3Mock, and Lambda runtime ports.
-Requirements:
-
-- Linux Docker Engine with a local, rootful daemon; or
-  Docker Desktop 4.34+ with Linux containers and **Enable host networking** enabled.
-  Desktop host networking is incompatible with Enhanced Container Isolation.
-  See [Docker's host-network prerequisites](https://docs.docker.com/engine/network/drivers/host/).
-- A bind-mounted local workspace visible to that daemon.
-  On Windows, open the repository from WSL so its host path is POSIX-style.
-  Remote daemons, rootless Docker, and volume-only workspaces are not supported by this configuration.
-
-`TOWER_LOCAL_HOST_WORKSPACE` is set automatically to `${localWorkspaceFolder}`.
-The launcher builds inside the devcontainer, then uses relative `CodeUri` values
-and SAM's `--docker-volume-basedir` to mount that same build from the host workspace.
-The devcontainer shares host networking, but Lambda and DynamoDB remain on a unique bridge network per run.
-Do not change SAM's `--docker-network` to `host`.
-
-Open `http://127.0.0.1:3001` directly on the Docker host.
-Host networking makes IDE port forwarding unnecessary, so automatic forwarding is disabled
-rather than competing for the same host ports.
-API, SAM, Lambda runtime, and storage ports stay bound to loopback;
-never change their bindings to `0.0.0.0` to work around a networking problem.
-
-### Local configuration
-
-Only these launcher options are read from the shell:
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `TOWER_LOCAL_PORT` | `3001` | API adapter loopback port |
-| `TOWER_LOCAL_SAM_PORT` | `3002` | Internal SAM loopback port; do not forward it to the browser |
-| `TOWER_LOCAL_S3_PORT` | `4569` | S3Mock loopback port, also used in returned URLs |
-| `TOWER_LOCAL_ORIGIN` | `http://localhost:3000` | Allowed browser origin, without a trailing slash |
-| `TOWER_LOCAL_HOST_WORKSPACE` | unset natively; set by the opt-in devcontainer | Absolute POSIX host workspace path for SAM bind mounts; not a remote Docker setting |
-
-For example, for a frontend on port 5173:
+The default frontend origin is `http://localhost:3000`.
+To change it:
 
 ```sh
 TOWER_LOCAL_ORIGIN=http://localhost:5173 npm start
 ```
 
-Point the frontend API endpoint or development proxy at `http://127.0.0.1:3001`, not the internal SAM port.
-All three local ports must differ.
-With the host-networked devcontainer, changed ports are reachable directly on host loopback.
-For browser-managed Basic auth, use a same-origin frontend development proxy where possible.
-If the browser suppresses a cross-origin login dialog,
-open the configured API's `/assistanceToken` URL directly in the same browser,
-enter invented credentials, then return to the frontend.
-Use the same API hostname and port throughout so the browser can reuse those credentials.
-URLs using loopback refer to the browser's machine;
-remote-device testing is not configured by this launcher.
+Optional shell settings: `TOWER_LOCAL_PORT` (API, 3001),
+`TOWER_LOCAL_SAM_PORT` (internal SAM, 3002), and `TOWER_LOCAL_S3_PORT` (images, 4569).
+Use distinct ports and an origin without a trailing slash.
+The launcher ignores `.env*` and `.secrets*` and never deploys resources.
+**Keep the ports on loopback, use only test data, and never deploy `.local/`.**
 
-### Local smoke test
+### Opt-in devcontainer
 
-With the server running in another terminal:
+Select `.devcontainer/docker/devcontainer.json`, then run the commands above inside it.
+It shares the host Docker socket and host network;
+**use only trusted code, since Docker access grants control over the host.**
+The standard devcontainer is unchanged.
 
-```sh
-curl --fail http://127.0.0.1:3001/
-# No credentials: expect 401, WWW-Authenticate: Basic, and credentialed CORS headers.
-curl -i -H 'Origin: http://localhost:3000' http://127.0.0.1:3001/assistanceToken
-curl --fail -u alice:anything http://127.0.0.1:3001/assistanceToken
-curl --fail -X POST http://127.0.0.1:3001/registerUser \
-  -H 'Content-Type: application/json' -d '{"firstName":"Local"}'
-```
+Use local rootful Linux Docker, or Docker Desktop 4.34+ with Linux containers
+and [host networking enabled](https://docs.docker.com/engine/network/drivers/host/).
+Bind-mount the workspace; on Windows, open it from WSL.
+Remote daemons, rootless Docker, and volume-only workspaces are unsupported.
+The container sets `TOWER_LOCAL_HOST_WORKSPACE` for SAM's host bind mounts automatically.
+Open the API directly on the Docker host; no IDE port forwarding is needed.
 
-Also open `/assistanceToken` in a fresh browser session and verify the Basic-auth prompt;
-authenticate with invented credentials and confirm the staff frontend can use that identity.
-Adjust the smoke test's Origin header if `TOWER_LOCAL_ORIGIN` is customized.
-
-Use the returned `userId` to POST `{"userId":"<userId>"}` to `/requestAssistance`,
-then `/awaitAssistance` at least every ten seconds.
-With `-u alice:anything`, GET `/offerAssistance`, POST `/beginAssistance`,
-and POST `{"meeting":"<returned-meeting-id>"}` to `/endAssistance`.
-An empty database should return `{}` from `/offerAssistance` after a restart.
-To test storage, POST `{}` to `/createImageUploadUrl` with Basic auth,
-PUT an image to the returned `uploadUrl` with `Content-Type: image/jpeg`,
-then POST `{"key":"<returned-key>"}` to `/createImageDownloadUrl`
-and GET the returned URL.
-
-`npm test` covers the local mocks, cloud isolation, template/schema parity,
-launcher process behavior, and static devcontainer configuration.
-Loopback HTTP tests exercise the initial unauthenticated challenge, proxy streaming/cleanup,
-and SDK readiness timeouts against connected services that never respond.
-Docker/SAM integration, browser dialogs, and Docker-outside-of-Docker operation require the manual smoke test above;
-these automated tests are not a substitute for that runtime check.
-In the opt-in devcontainer, also verify handler loading from the host workspace,
-image PUT/GET from the host browser, restart reset, and cleanup after Ctrl+C or startup failure.
-Check that unrelated host containers survive and that no local service is reachable from another machine.
-
-### Forced-kill recovery
-
-Recover only the failed run; do not use broad process kills or Docker prune commands.
-
-1. Inspect `ps -eo pid,ppid,pgid,args` and `docker network ls --filter name=tower-local-`.
-   Identify the full `tower-local-<UUID>` network name.
-   A surviving SAM command includes that name in `--docker-network`
-   and the matching `.local/run-*` directory in `--template`.
-   The network UUID and directory suffix are different; do not guess the directory.
-2. If that run's `scripts/local.js` process survives, send it SIGTERM and allow cleanup.
-   Otherwise stop the detached SAM process group:
-   after verifying its members and setting `SAM_PGID` to its process-group ID,
-   run `kill -TERM -- "-${SAM_PGID:?set the verified SAM process-group ID}"`.
-   Wait at least five seconds and recheck;
-   use SIGKILL on that same verified group only if it remains.
-   Stop these processes before removing containers, so SAM cannot recreate them or retain its port.
-3. Set `RUN` to the exact failed run's network name.
-   List owned services with `docker ps --all --filter "label=tower.local.run=${RUN:?set the failed run name}"`.
-   This includes S3Mock, which is not attached to the run network.
-   Inspect `docker network inspect "$RUN"` and verify its `tower.local.run` label equals `$RUN`.
-   Set `NETWORK_ID` to that verified network's full ID, then list leftover Lambda containers with
-   `docker ps --all --filter "network=${NETWORK_ID:?set the verified network ID}" --filter label=sam.cli.container.type=lambda`.
-   Remove only the verified owned service and Lambda IDs with `docker rm --force <verified-container-IDs>`.
-   Never remove an unrelated container merely because it is attached to the network,
-   and never remove all SAM-labelled containers across the shared daemon.
-4. Once those containers are gone, remove the verified network with `docker network rm "$NETWORK_ID"`.
-   If unrelated attachments prevent removal, leave them intact and resolve their ownership manually.
-   Remove only the confirmed inactive `.local/run-*` directory after successful cleanup.
-   Skip already-absent resources and leave unidentifiable directories alone.
+After a forced kill, stop the surviving SAM process group for that run first.
+Remove only services labelled `tower.local.run=tower-local-<UUID>`,
+SAM Lambda containers on that run's labelled network, and that network.
+Leave unrelated containers intact; never use Docker prune for cleanup.
 
 ## Usage
 

@@ -93,7 +93,7 @@ Do not read or print secret files unless the task explicitly requires it.
   and SAM Lambda containers by both their label and that run's network ID.
   Never remove unrelated attachments or prune shared Docker resources.
 - `npm test` includes static local configuration and runtime-mock checks.
-  Actual SAM/Docker networking, image transfers, and restart reset need the README smoke test.
+  Actual SAM/Docker networking, image transfers, and restart reset require manual verification.
 
 ## Deployment Safety
 
