@@ -70,9 +70,9 @@ Do not read or print secret files unless the task explicitly requires it.
 - `npm start` builds the handlers and starts `sam local start-api`
   with disposable DynamoDB Local and S3Mock containers.
   It requires Docker and SAM; it does not deploy resources.
-- `scripts/local-config.js` derives local routes and table schemas from `template.yaml`.
-  Do not maintain a second route list or database schema.
-- `scripts/local-proxy.js` supplies the Basic challenge and CORS headers SAM omits on gateway errors.
+- `scripts/local.js` owns local configuration, startup, cleanup, and the browser adapter.
+  Derive routes and table schemas from `template.yaml`; do not maintain a second copy.
+  The adapter supplies the Basic challenge and CORS headers SAM omits on gateway errors.
   Point browsers at the adapter (3001), not internal SAM (3002).
   Keep routing and authorization in SAM.
 - SDK bootstrap requests need `throwOnRequestTimeout: true`;
