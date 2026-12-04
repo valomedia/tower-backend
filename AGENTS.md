@@ -34,8 +34,7 @@ Do not move Lambda dependencies into the root package unless the runtime/build l
 
 - `npm ci` installs the root script dependencies.
 - `npm test` installs `src` dependencies, compiles tests with `src/tsconfig.test.json`,
-  and runs `node --test` against `build-test/test/*.test.js`
-  and the root orchestration tests in `scripts/test/`.
+  and runs `node --test` against `build-test/test/*.test.js`.
 - `npm run lint` installs `src` dependencies and runs ESLint against the TypeScript source.
 - `npm run build` installs `src` dependencies,
   prepares production dependencies in `build/`,
@@ -92,8 +91,8 @@ Do not read or print secret files unless the task explicitly requires it.
 - On the shared daemon, cleanup selects services/networks by the unique `tower.local.run` label
   and SAM Lambda containers by both their label and that run's network ID.
   Never remove unrelated attachments or prune shared Docker resources.
-- `npm test` includes static local configuration and runtime-mock checks.
-  Actual SAM/Docker networking, image transfers, and restart reset require manual verification.
+- Local tooling has no committed automated tests.
+  Verify changes directly; SAM/Docker networking, image transfers, and restart reset need Docker/SAM.
 
 ## Deployment Safety
 

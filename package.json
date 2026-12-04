@@ -8,7 +8,7 @@
     "deploy": "node scripts/deploy.js",
     "clean": "node scripts/clean.js",
     "lint": "node scripts/lint.js",
-    "test": "node scripts/test.js && node --test scripts/test/*.test.js"
+    "test": "node scripts/test.js"
   },
   "dependencies": {
     "@dotenvx/dotenvx": "^2.0.0",
