@@ -11,8 +11,8 @@ and Azure Communication Services integration.
 
 ## Layout
 
-- `src/handlers.ts` composes the exported Lambda handlers.
-  `src/application.ts` creates them from injected dependencies;
+- `src/handlers.ts` defines and exports the Lambda handlers
+  in an immediately invoked function expression with injected dependencies;
   `src/dependencies.ts` selects cloud services or the gated mocks in `src/local.ts`.
 - `src/helpers.ts` and `src/types.ts` contain shared helper logic and data shapes.
 - `src/test/` contains Node test-runner tests for helper behavior.
