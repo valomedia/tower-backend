@@ -4,7 +4,7 @@ AWS SAM backend for Tower.
 
 ## Local development
 
-Requires Node.js 24, npm, Docker, and AWS SAM CLI 1.171.0+.
+Requires Node.js 24, npm, Docker with the Compose plugin, and AWS SAM CLI 1.171.0+.
 No cloud credentials or assistant accounts are needed.
 
 ```sh
@@ -14,43 +14,36 @@ npm start
 
 Point your frontend at `http://127.0.0.1:3002/api` (no stage prefix);
 the adapter strips `/api` before forwarding to SAM.
+Requests from any origin are accepted.
 Any Basic-auth username/password works; use invented credentials.
 If the browser does not prompt, open `/assistanceToken` at that address first.
 ACS is mocked (no real calls), email is disabled, and images use S3Mock.
 Each start builds the handlers and creates empty disposable storage.
+Functions run on the Docker host's CPU architecture, not the deployed one.
 Restart after source changes; Ctrl+C stops the server and removes its containers.
 
-The default frontend origin is `http://localhost:3001`.
-To change it:
-
-```sh
-TOWER_LOCAL_ORIGIN=http://localhost:5173 npm start
-```
-
-Optional shell settings: `TOWER_LOCAL_PORT` (API, 3002),
-`TOWER_LOCAL_SAM_PORT` (internal SAM, 3003), and `TOWER_LOCAL_S3_PORT` (images, 4569).
-Use distinct ports and an origin without a trailing slash.
+The ports are fixed: 3002 (API), 3003 (internal SAM), 4569 (images), and 8000 (DynamoDB Local).
+Only one server can run per Docker daemon.
 The launcher ignores `.env*` and `.secrets*` and never deploys resources.
-**Keep the ports on loopback, use only test data, and never deploy `.local/`.**
+A shell variable named like a function variable in `template.yaml`, such as `HOURS`, overrides it.
+**Keep the ports on loopback and use only test data.**
+
+After a forced kill, stop the surviving SAM process group first.
+The next `npm start` then recreates the storage;
+`docker compose --env-file /dev/null down --volumes` removes it without starting.
+Never use Docker prune for cleanup on a shared daemon.
 
 ### Opt-in devcontainer
 
 Select `.devcontainer/docker/devcontainer.json`, then run the commands above inside it.
-It shares the host Docker socket and host network;
-**use only trusted code, since Docker access grants control over the host.**
+It runs its own Docker daemon in a privileged container and forwards ports 3002 and 4569;
+**use only trusted code, since privileged mode grants control over the host.**
 The standard devcontainer is unchanged.
 
-Use local rootful Linux Docker, or Docker Desktop 4.34+ with Linux containers
-and [host networking enabled](https://docs.docker.com/engine/network/drivers/host/).
-Bind-mount the workspace; on Windows, open it from WSL.
-Remote daemons, rootless Docker, and volume-only workspaces are unsupported.
-The container sets `TOWER_LOCAL_HOST_WORKSPACE` for SAM's host bind mounts automatically.
-Open the API directly on the Docker host; no IDE port forwarding is needed.
-
-After a forced kill, stop the surviving SAM process group for that run first.
-Remove only services labelled `tower.local.run=tower-local-<UUID>`,
-SAM Lambda containers on that run's labelled network, and that network.
-Leave unrelated containers intact; never use Docker prune for cleanup.
+The nested daemon keeps its images in the named volumes
+`dind-var-lib-docker-<id>` and `dind-var-lib-containerd-<id>` on the host.
+Rebuilding the devcontainer empties them, so the next start pulls about 1.7 GB of images again.
+They outlive a deleted devcontainer; remove them on the host with `docker volume rm`.
 
 ## Usage
 
