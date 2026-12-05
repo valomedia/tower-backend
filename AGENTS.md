@@ -75,7 +75,8 @@ Do not read or print secret files unless the task explicitly requires it.
 - `scripts/local.js` owns local configuration, startup, cleanup, and the browser adapter.
   Derive routes and table schemas from `template.yaml`; do not maintain a second copy.
   The adapter supplies the Basic challenge and CORS headers SAM omits on gateway errors.
-  Point browsers at the adapter (3001), not internal SAM (3002).
+  It also strips the `/api` prefix tower-staff uses; SAM serves the routes at the root.
+  Point browsers at the adapter (3002), not internal SAM (3003).
   Keep routing and authorization in SAM.
 - SDK bootstrap requests need `throwOnRequestTimeout: true`;
   Smithy's `requestTimeout` otherwise only warns.

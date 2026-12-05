@@ -12,22 +12,23 @@ npm ci
 npm start
 ```
 
-Point your frontend at `http://127.0.0.1:3001` (no stage prefix).
+Point your frontend at `http://127.0.0.1:3002/api` (no stage prefix);
+the adapter strips `/api` before forwarding to SAM.
 Any Basic-auth username/password works; use invented credentials.
 If the browser does not prompt, open `/assistanceToken` at that address first.
 ACS is mocked (no real calls), email is disabled, and images use S3Mock.
 Each start builds the handlers and creates empty disposable storage.
 Restart after source changes; Ctrl+C stops the server and removes its containers.
 
-The default frontend origin is `http://localhost:3000`.
+The default frontend origin is `http://localhost:3001`.
 To change it:
 
 ```sh
 TOWER_LOCAL_ORIGIN=http://localhost:5173 npm start
 ```
 
-Optional shell settings: `TOWER_LOCAL_PORT` (API, 3001),
-`TOWER_LOCAL_SAM_PORT` (internal SAM, 3002), and `TOWER_LOCAL_S3_PORT` (images, 4569).
+Optional shell settings: `TOWER_LOCAL_PORT` (API, 3002),
+`TOWER_LOCAL_SAM_PORT` (internal SAM, 3003), and `TOWER_LOCAL_S3_PORT` (images, 4569).
 Use distinct ports and an origin without a trailing slash.
 The launcher ignores `.env*` and `.secrets*` and never deploys resources.
 **Keep the ports on loopback, use only test data, and never deploy `.local/`.**

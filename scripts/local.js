@@ -91,14 +91,14 @@ async function waitUntilReady(name, check, signal) {
 }
 
 function localSettings() {
-    const port = Number(process.env.TOWER_LOCAL_PORT || 3001);
-    const samPort = Number(process.env.TOWER_LOCAL_SAM_PORT || 3002);
+    const port = Number(process.env.TOWER_LOCAL_PORT || 3002);
+    const samPort = Number(process.env.TOWER_LOCAL_SAM_PORT || 3003);
     const s3Port = Number(process.env.TOWER_LOCAL_S3_PORT || 4569);
     const ports = [port, samPort, s3Port];
     if (ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535) || new Set(ports).size !== 3) {
         throw new Error('Local ports must be distinct integers between 1024 and 65535');
     }
-    const origin = process.env.TOWER_LOCAL_ORIGIN || 'http://localhost:3000';
+    const origin = process.env.TOWER_LOCAL_ORIGIN || 'http://localhost:3001';
     const url = new URL(origin);
     if (!['http:', 'https:'].includes(url.protocol) || url.origin !== origin) {
         throw new Error('TOWER_LOCAL_ORIGIN must be a single HTTP(S) origin without a trailing slash');
@@ -160,8 +160,10 @@ async function startLocalProxy({port, samPort, origin}) {
     const cors = {'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true'};
     const server = http.createServer((request, response) => {
         let receivedResponse = false;
+        // tower-staff calls the API under /api; SAM serves it at the root.
+        const samPath = request.url.replace(/^\/api(?:\/|(?=\?|$))/, '/');
         const upstream = http.request({hostname: '127.0.0.1', port: samPort, agent: false,
-            method: request.method, path: request.url, headers: endToEndHeaders(request.headers)}, incoming => {
+            method: request.method, path: samPath, headers: endToEndHeaders(request.headers)}, incoming => {
             receivedResponse = true;
             const headers = {...endToEndHeaders(incoming.headers), ...cors};
             // SAM omits GatewayResponses and CORS on early authorizer failures.
