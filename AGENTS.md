@@ -11,10 +11,13 @@ and Azure Communication Services integration.
 
 ## Layout
 
-- `src/handlers.ts` contains the exported Lambda handlers.
+- `src/handlers.ts` defines and exports the Lambda handlers
+  in an immediately invoked function expression with injected dependencies;
+  `src/dependencies.ts` selects cloud services or the gated mocks in `src/local.ts`.
 - `src/helpers.ts` and `src/types.ts` contain shared helper logic and data shapes.
 - `src/test/` contains Node test-runner tests for helper behavior.
 - `template.yaml` defines the SAM application and handler wiring.
+- `compose.yaml` defines the storage containers of the local development server.
 - `scripts/` contains root orchestration scripts for build, test, clean, and deploy.
 - `config/paths.js` and `config/env.js` centralize script paths and env-file loading.
 - `build/` and `build-test/` are generated outputs and must not be hand-edited.
@@ -64,6 +67,48 @@ and `.secrets.<config>`, which are ignored by git.
 
 Never commit secrets, access keys, or deployment-only local configuration.
 Do not read or print secret files unless the task explicitly requires it.
+
+## Local Development
+
+- `npm start` builds the handlers and starts `sam local start-api` on the unmodified `template.yaml`
+  with disposable DynamoDB Local and S3Mock containers from `compose.yaml`.
+  It requires Docker with Compose and SAM; it does not deploy resources.
+- `scripts/local.js` owns startup, cleanup, and the browser adapter; it has no configuration.
+  Do not generate or rewrite a template: pass local values with `--parameter-overrides`,
+  or through SAM's environment, which overrides same-named function variables.
+  Derive routes and table schemas from `template.yaml`; do not maintain a second copy.
+  SAM resolves a table's `!Ref` to its logical ID, so that is the local table name.
+- The adapter supplies the Basic challenge SAM omits on gateway errors and owns CORS:
+  it echoes the request's origin and requested headers, since credentialed requests forbid `*`.
+  It also strips the `/api` prefix tower-staff uses; SAM serves the routes at the root.
+  Point browsers at the adapter (3002), not internal SAM (3003).
+  Keep routing and authorization in SAM.
+- `compose.yaml` owns the storage containers, their health checks, the `tower-local` network, and the bucket.
+  `src/local.ts` hardcodes the matching endpoints (`dynamodb:8000`, `127.0.0.1:4569`); change them together.
+  Compose reads `.env` by default, so the launcher passes an empty `--env-file`.
+  Never load deployment env/secrets files in the local launcher.
+- SDK bootstrap requests need `throwOnRequestTimeout: true`;
+  Smithy's `requestTimeout` otherwise only warns.
+- Local mode is `AWS_SAM_LOCAL=true`, which SAM sets in every local container:
+  every `sam local` run uses the mocks and accepts any password.
+  Select dependencies before creating clients; keep local-mode branches out of application handlers.
+  Keep cloud-service mocks and local-only variables out of the deployment template.
+  The launcher gives SAM dummy AWS credentials so that functions never receive real ones.
+- Local functions use the Docker host's architecture through the `Architecture` parameter.
+  The emulated runtime needs more than `MemorySize` to initialise and is killed on Apple silicon.
+- `.devcontainer/docker/devcontainer.json` is the opt-in Docker-in-Docker configuration.
+  It is privileged and forwards 3002 and 4569; presigned image URLs need 4569 on the same host port.
+  SAM bind-mounts `build/` by path, so it must share a filesystem with its Docker daemon.
+  Do not go back to the host socket: that needs path mapping, which breaks for volume-backed workspaces
+  and mounts an empty `/var/task`, so every invocation fails with 500.
+  The feature's named volumes survive rebuilds; `onCreateCommand` prunes the nested daemon on each one.
+  Keep Docker access out of the standard devcontainer.
+- Keep SAM API/runtime and storage ports on loopback.
+- Outside the devcontainer the Docker daemon is shared.
+  Cleanup removes only the compose project and SAM Lambda containers attached to its network.
+  Never remove unrelated containers or prune shared Docker resources.
+- Local tooling has no committed automated tests.
+  Verify changes directly; SAM/Docker networking, image transfers, and restart reset need Docker/SAM.
 
 ## Deployment Safety
 

@@ -2,7 +2,7 @@
 # .gitignore
 # tower-backend
 #
-# Copyright © 2024 valo.media GmbH. All rights reserved.
+# Copyright © 2024-2026 valo.media GmbH. All rights reserved.
 #
 
 #
@@ -17,6 +17,15 @@ build-test/
 #
 
 node_modules/
+
+#
+# Devcontainers
+#
+
+# Feature lock files; nothing here keeps them up to date.
+#
+devcontainer-lock.json
+.devcontainer-lock.json
 
 #
 # Editors

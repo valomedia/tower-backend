@@ -2,6 +2,45 @@
 
 AWS SAM backend for Tower.
 
+## Local development
+
+Requires Node.js 24, npm, Docker with the Compose plugin, and AWS SAM CLI 1.171.0+.
+No cloud credentials or assistant accounts are needed.
+
+```sh
+npm ci
+npm start
+```
+
+Point your frontend at `http://127.0.0.1:3002`.
+The adapter strips `/api` before forwarding to SAM.
+Requests from any origin are accepted.
+Any Basic-auth username/password works.
+ACS is mocked (no real calls), email is disabled, and images use S3Mock.
+Each start builds the handlers and creates empty disposable storage.
+
+The ports are fixed: 
+3002 (API),
+3003 (internal SAM),
+4569 (images),
+and 8000 (DynamoDB Local).
+Only one server can run per Docker daemon.
+The launcher ignores `.env*` and `.secrets*` and never deploys resources.
+A shell variable named like a function variable in `template.yaml`, such as `HOURS`, overrides it.
+
+### Opt-in devcontainer
+
+To be able to run the local backend in the devcontainer,
+use the configuration at `.devcontainer/docker/devcontainer.json`.
+It runs its own Docker daemon in a privileged container and forwards ports 3002 and 4569;
+**use only trusted code, since privileged mode grants control over the host.**
+The standard devcontainer is unchanged.
+
+The nested daemon keeps its images in the named volumes
+`dind-var-lib-docker-<id>` and `dind-var-lib-containerd-<id>` on the host.
+Rebuilding the devcontainer empties them, so the next start pulls about 1.7 GB of images again.
+They outlive a deleted devcontainer; remove them on the host with `docker volume rm`.
+
 ## Usage
 
 To deploy the service, configure the environment variables and execute the deploy-script.

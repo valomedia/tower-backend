@@ -63,6 +63,15 @@ Parameters:
       Required for legal reasons.
     Default: ""
     Type: String
+  Architecture:
+    Description: >-
+      The instruction set architecture the functions run on.
+      The local development server sets this to the Docker host's architecture.
+    Default: x86_64
+    AllowedValues:
+      - x86_64
+      - arm64
+    Type: String
 
 Conditions:
   HasMailDomain: !Not [!Equals [!Ref MailDomain, ""]]
@@ -70,6 +79,8 @@ Conditions:
 Globals:
   Function:
     Runtime: nodejs24.x
+    Architectures:
+      - !Ref Architecture
     Timeout: 30
     MemorySize: 128
     Environment:

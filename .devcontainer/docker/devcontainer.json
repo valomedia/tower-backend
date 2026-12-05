@@ -1,0 +1,41 @@
+{
+  "name": "${containerWorkspaceFolderBasename}",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": "../..",
+    "options": [
+      "--build-context=aws=${localEnv:HOME}${localEnv:USERPROFILE}/.aws"
+    ]
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/aws-cli:1": {},
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "forwardPorts": [3002, 4569],
+  "portsAttributes": {
+    "3002": {
+      "label": "Tower API",
+      "requireLocalPort": true
+    },
+    "4569": {
+      "label": "Tower images (S3Mock)",
+      "requireLocalPort": true
+    }
+  },
+  "otherPortsAttributes": {
+    "onAutoForward": "ignore"
+  },
+  "onCreateCommand": "until docker info >/dev/null 2>&1; do sleep 1; done; docker system prune --all --volumes --force",
+  "postCreateCommand": "npm ci && npm ci --prefix src",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "amazonwebservices.aws-toolkit-vscode",
+        "dbaeumer.vscode-eslint"
+      ]
+    },
+    "jetbrains": {
+      "backend": "WebStorm"
+    }
+  }
+}
