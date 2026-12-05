@@ -1,0 +1,36 @@
+#
+# compose.yaml
+# tower-backend
+#
+# Copyright © 2026 valo.media GmbH. All rights reserved.
+#
+
+# Disposable storage for the local development server.
+# scripts/local.js starts and removes it; src/local.ts relies on the service name and the published S3 port.
+name: tower-local
+
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:3.3.0
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      # Any HTTP answer means the endpoint is up; a plain GET is answered with status 400.
+      test: ["CMD", "curl", "--silent", "--output", "/dev/null", "http://localhost:8000"]
+      interval: 1s
+      retries: 90
+  s3:
+    image: adobe/s3mock:5.1.0
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: tower-local-uploads
+    ports:
+      - "127.0.0.1:4569:9090"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:9090/"]
+      interval: 1s
+      retries: 90
+
+networks:
+  default:
+    name: tower-local

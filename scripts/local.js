@@ -18,21 +18,25 @@
  */
 
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const {spawn} = require('node:child_process');
 const {setTimeout: delay} = require('node:timers/promises');
-const {randomUUID} = require('node:crypto');
 const yaml = require('js-yaml');
+const paths = require('../config/paths');
 
 const region = 'eu-central-1';
 const credentials = {accessKeyId: 'local', secretAccessKey: 'local'};
+const port = 3002;
+const samPort = 3003;
+// Fixed by compose.yaml.
+const network = 'tower-local';
 const bucket = 'tower-local-uploads';
-const runLabel = 'tower.local.run';
-// renovate: datasource=docker depName=amazon/dynamodb-local
-const dynamodbImage = 'amazon/dynamodb-local:3.3.0';
-// renovate: datasource=docker depName=adobe/s3mock
-const s3Image = 'adobe/s3mock:5.1.0';
+const dynamodbEndpoint = 'http://127.0.0.1:8000';
+const template = path.join(paths.project, 'template.yaml');
+// Compose would otherwise read the deployment defaults in .env.
+const compose = ['compose', '--file', path.join(paths.project, 'compose.yaml'), '--env-file', os.devNull];
 
 function run(command, args, {signal, inherit = false, timeout = 0, ...options} = {}) {
     signal?.throwIfAborted();
@@ -74,79 +78,16 @@ function run(command, args, {signal, inherit = false, timeout = 0, ...options} =
     });
 }
 
-async function waitUntilReady(name, check, signal) {
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
-    let lastError;
-    try {
-        while (true) {
-            deadline.throwIfAborted();
-            try {await check(deadline); deadline.throwIfAborted(); return;}
-            catch (error) {lastError = error; deadline.throwIfAborted();}
-            await delay(500, undefined, {signal: deadline});
-        }
-    } catch {
-        signal.throwIfAborted();
-        throw new Error(`${name} did not become ready within 90 seconds`, {cause: lastError});
-    }
-}
-
-function localSettings() {
-    const port = Number(process.env.TOWER_LOCAL_PORT || 3002);
-    const samPort = Number(process.env.TOWER_LOCAL_SAM_PORT || 3003);
-    const s3Port = Number(process.env.TOWER_LOCAL_S3_PORT || 4569);
-    const ports = [port, samPort, s3Port];
-    if (ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535) || new Set(ports).size !== 3) {
-        throw new Error('Local ports must be distinct integers between 1024 and 65535');
-    }
-    const origin = process.env.TOWER_LOCAL_ORIGIN || 'http://localhost:3001';
-    const url = new URL(origin);
-    if (!['http:', 'https:'].includes(url.protocol) || url.origin !== origin) {
-        throw new Error('TOWER_LOCAL_ORIGIN must be a single HTTP(S) origin without a trailing slash');
-    }
-    return {port, samPort, s3Port, origin};
-}
-
-// Preserve CloudFormation intrinsics for SAM, but replace cloud resources with local storage.
-function prepareTemplate(source, codeUri, settings) {
-    const schema = yaml.DEFAULT_SCHEMA.extend(['Ref', 'GetAtt', 'Sub', 'Not', 'Equals'].flatMap(tag =>
-        ['scalar', 'sequence'].map(kind => new yaml.Type(`!${tag}`, {kind, construct: value => ({
-            [tag === 'Ref' ? tag : `Fn::${tag}`]: tag === 'GetAtt' && typeof value === 'string' ? value.split('.') : value
-        })}))));
-    const template = yaml.load(source, {schema});
-    delete template.Conditions;
-    delete template.Outputs;
-    const values = {AuthUrl: 'https://unused.invalid', AllowOrigin: settings.origin, StageName: 'Local',
-        Tz: 'Europe/Berlin', SourceUrl: 'https://github.com/valomedia/tower-backend'};
-    for (const [name, parameter] of Object.entries(template.Parameters)) {
-        parameter.Default = values[name] ?? parameter.Default ?? '';
-        values[name] = parameter.Default;
-    }
-    const tables = [];
-    const tableKeys = ['AttributeDefinitions', 'KeySchema', 'BillingMode', 'GlobalSecondaryIndexes',
+// SAM resolves each table's !Ref to its logical ID, so that is the local table name.
+function tableDefinitions(source) {
+    const schema = yaml.DEFAULT_SCHEMA.extend(['scalar', 'sequence', 'mapping'].map(kind =>
+        new yaml.Type('!', {kind, multi: true, construct: value => value})));
+    const keys = ['AttributeDefinitions', 'KeySchema', 'BillingMode', 'GlobalSecondaryIndexes',
         'LocalSecondaryIndexes', 'ProvisionedThroughput'];
-    for (const [name, resource] of Object.entries(template.Resources)) {
-        if (resource.Type === 'AWS::DynamoDB::Table') {
-            values[name] = name;
-            tables.push({TableName: name, ...Object.fromEntries(Object.entries(resource.Properties)
-                .filter(([key]) => tableKeys.includes(key)))});
-        }
-        if (resource.Type === 'AWS::S3::Bucket') {values[name] = bucket;}
-        if (resource.Type === 'AWS::Serverless::Function') {
-            resource.Properties.CodeUri = codeUri;
-            delete resource.Properties.Policies;
-        } else if (resource.Type !== 'AWS::Serverless::Api') {delete template.Resources[name];}
-    }
-    const environment = template.Globals.Function.Environment.Variables;
-    for (const [name, value] of Object.entries(environment)) {
-        if (typeof value !== 'object') {continue;}
-        if (!value.Ref || values[value.Ref] === undefined) {throw new Error(`Cannot resolve local variable ${name}`);}
-        environment[name] = String(values[value.Ref]);
-    }
-    Object.assign(environment, {TOWER_LOCAL: 'true', TOWER_LOCAL_DYNAMODB_ENDPOINT: 'http://dynamodb:8000',
-        TOWER_LOCAL_S3_ENDPOINT: `http://127.0.0.1:${settings.s3Port}`, MAIL_FROM_ADDRESS: '',
-        COMMUNICATION_SERVICES_ENDPOINT: '', COMMUNICATION_SERVICES_ACCESSKEY: ''});
-    template.Resources.TowerApi.Properties.Cors.AllowHeaders = "'Authorization,Content-Type'";
-    return {template, tables};
+    return Object.entries(yaml.load(source, {schema}).Resources)
+        .filter(([, resource]) => resource.Type === 'AWS::DynamoDB::Table')
+        .map(([name, resource]) => ({TableName: name, ...Object.fromEntries(
+            Object.entries(resource.Properties).filter(([key]) => keys.includes(key)))}));
 }
 
 function endToEndHeaders(headers) {
@@ -156,10 +97,14 @@ function endToEndHeaders(headers) {
     return Object.fromEntries(Object.entries(headers).filter(([name]) => !excluded.includes(name)));
 }
 
-async function startLocalProxy({port, samPort, origin}) {
-    const cors = {'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true'};
+async function startLocalProxy() {
     const server = http.createServer((request, response) => {
         let receivedResponse = false;
+        // Any origin may use the disposable local API; credentialed requests rule out a wildcard.
+        const cors = request.headers.origin === undefined ? {} : {
+            'access-control-allow-origin': request.headers.origin, 'access-control-allow-credentials': 'true',
+            'access-control-allow-headers': request.headers['access-control-request-headers'], vary: 'Origin'};
+        if (cors['access-control-allow-headers'] === undefined) {delete cors['access-control-allow-headers'];}
         // tower-staff calls the API under /api; SAM serves it at the root.
         const samPath = request.url.replace(/^\/api(?:\/|(?=\?|$))/, '/');
         const upstream = http.request({hostname: '127.0.0.1', port: samPort, agent: false,
@@ -195,95 +140,60 @@ async function startLocalProxy({port, samPort, origin}) {
     });
 }
 
-async function removeDockerResources(name) {
+async function removeDockerResources() {
     async function cleanup(args) {
-        try {return await run('docker', args, {timeout: 15_000});}
+        try {return await run('docker', args, {timeout: 60_000});}
         catch (error) {console.error(`Local Docker cleanup failed: ${error.message}`); process.exitCode ||= 1;}
     }
-    const ownership = `label=${runLabel}=${name}`;
-    const services = await cleanup(['ps', '--all', '--quiet', '--no-trunc', '--filter', ownership]);
-    if (services) {await cleanup(['rm', '--force', ...services.split(/\s+/)]);}
-    const networks = await cleanup(['network', 'ls', '--quiet', '--no-trunc', '--filter', ownership]);
-    for (const network of networks?.split(/\s+/).filter(Boolean) ?? []) {
-        // Never remove unrelated attachments or SAM containers belonging to other runs.
-        const lambdas = await cleanup(['ps', '--all', '--quiet', '--no-trunc', '--filter', `network=${network}`,
-            '--filter', 'label=sam.cli.container.type=lambda']);
-        if (lambdas) {await cleanup(['rm', '--force', ...lambdas.split(/\s+/)]);}
-        await cleanup(['network', 'rm', network]);
-    }
+    // A killed SAM leaves its Lambda containers attached, which would block removing the network.
+    const lambdas = await cleanup(['ps', '--all', '--quiet', '--filter', `network=${network}`,
+        '--filter', 'label=sam.cli.container.type=lambda']);
+    if (lambdas) {await cleanup(['rm', '--force', ...lambdas.split(/\s+/)]);}
+    await cleanup([...compose, 'down', '--volumes', '--timeout', '0']);
 }
 
 async function main() {
-    const root = path.resolve(__dirname, '..');
-    const settings = localSettings();
     const controller = new AbortController();
     const signal = controller.signal;
     for (const [name, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
         process.on(name, () => {process.exitCode = code; controller.abort(new Error(`Stopped by ${name}`));});
     }
-    const name = `tower-local-${randomUUID()}`;
-    let directory, ddb, s3, closeProxy, resourcesRequested = false;
+    let ddb, closeProxy, resourcesRequested = false;
     try {
         await run('sam', ['--version'], {signal, timeout: 15_000});
-        await run('docker', ['info'], {signal, timeout: 15_000});
-        await fs.mkdir(path.join(root, '.local'), {recursive: true});
-        directory = await fs.mkdtemp(path.join(root, '.local/run-'));
-        const {template, tables} = prepareTemplate(await fs.readFile(path.join(root, 'template.yaml'), 'utf8'),
-            path.relative(directory, path.join(root, 'build')), settings);
-        for (const file of ['aws-config', 'aws-credentials']) {await fs.writeFile(path.join(directory, file), '');}
-        await fs.writeFile(path.join(directory, 'samconfig.toml'), 'version = 0.1\n');
-        await fs.writeFile(path.join(directory, 'template.json'), JSON.stringify(template, null, 2));
-        const environmentNames = Object.keys(template.Globals.Function.Environment.Variables);
-        // No deployment env files, ambient credentials, or shared SAM configuration.
-        const env = {...Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-            !/^(AWS_|SAM_|TOWER_LOCAL)/.test(key) && !environmentNames.includes(key))),
-            AWS_ACCESS_KEY_ID: credentials.accessKeyId, AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey,
-            AWS_REGION: region, AWS_DEFAULT_REGION: region, AWS_EC2_METADATA_DISABLED: 'true', SAM_CLI_TELEMETRY: '0',
-            AWS_CONFIG_FILE: path.join(directory, 'aws-config'), AWS_SHARED_CREDENTIALS_FILE: path.join(directory, 'aws-credentials')};
-        const samArgs = ['local', 'start-api', '--template', path.join(directory, 'template.json'),
-            '--config-file', path.join(directory, 'samconfig.toml'), '--region', region,
-            '--host', '127.0.0.1', '--port', String(settings.samPort), '--container-host', '127.0.0.1',
-            '--container-host-interface', '127.0.0.1', '--docker-network', name];
-        const hostWorkspace = process.env.TOWER_LOCAL_HOST_WORKSPACE;
-        if (hostWorkspace !== undefined) {
-            if (!hostWorkspace.startsWith('/') || hostWorkspace.startsWith('//') || /[\\\x00-\x1f]/.test(hostWorkspace)) {
-                throw new Error('TOWER_LOCAL_HOST_WORKSPACE must be an absolute POSIX host workspace path (use WSL on Windows)');
-            }
-            samArgs.push('--docker-volume-basedir', path.join(hostWorkspace, path.relative(root, directory)));
-        }
-        await run('npm', ['run', 'build'], {cwd: root, env: {...env, BUILD_PATH: path.join(root, 'build')}, inherit: true, signal});
+        // Emulating another architecture is slow and exhausts the functions' memory limit during init.
+        const architecture = {aarch64: 'arm64', arm64: 'arm64', x86_64: 'x86_64', amd64: 'x86_64'}[
+            await run('docker', ['info', '--format', '{{.Architecture}}'], {signal, timeout: 15_000})];
+        // The template's CodeUri is build/, whatever BUILD_PATH says.
+        await run('npm', ['run', 'build'], {cwd: paths.project, inherit: true, signal,
+            env: {...process.env, BUILD_PATH: path.join(paths.project, 'build')}});
         resourcesRequested = true;
-        const ownership = `${runLabel}=${name}`;
-        await run('docker', ['network', 'create', '--label', ownership, name], {signal, timeout: 30_000});
-        await run('docker', ['run', '--detach', '--rm', '--name', `${name}-db`, '--label', ownership,
-            '--network', name, '--network-alias', 'dynamodb', '--publish', '127.0.0.1::8000',
-            dynamodbImage, '-jar', 'DynamoDBLocal.jar', '-inMemory', '-sharedDb'], {signal, timeout: 300_000});
-        await run('docker', ['run', '--detach', '--rm', '--name', `${name}-s3`, '--label', ownership,
-            '--publish', `127.0.0.1:${settings.s3Port}:9090`, s3Image], {signal, timeout: 300_000});
-        const binding = await run('docker', ['port', `${name}-db`, '8000/tcp'], {signal, timeout: 15_000});
-        if (!/^127\.0\.0\.1:[0-9]+$/.test(binding)) {throw new Error(`Unexpected DynamoDB port binding: ${binding}`);}
-        // The build installs these SDK dependencies; do not require them before it finishes.
-        const {DynamoDBClient, ListTablesCommand, CreateTableCommand} = require('../src/node_modules/@aws-sdk/client-dynamodb');
-        const {S3Client, ListBucketsCommand, CreateBucketCommand} = require('../src/node_modules/@aws-sdk/client-s3');
-        const clientOptions = {region, credentials, maxAttempts: 1,
-            requestHandler: {connectionTimeout: 1000, requestTimeout: 2000, throwOnRequestTimeout: true}};
-        ddb = new DynamoDBClient({...clientOptions, endpoint: `http://${binding}`});
-        s3 = new S3Client({...clientOptions, endpoint: `http://127.0.0.1:${settings.s3Port}`, forcePathStyle: true});
-        await waitUntilReady('DynamoDB Local', abortSignal => ddb.send(new ListTablesCommand({}), {abortSignal}), signal);
-        await waitUntilReady('S3Mock', abortSignal => s3.send(new ListBucketsCommand({}), {abortSignal}), signal);
-        for (const definition of tables) {await ddb.send(new CreateTableCommand(definition), {abortSignal: signal});}
-        await s3.send(new CreateBucketCommand({Bucket: bucket}), {abortSignal: signal});
-        closeProxy = await startLocalProxy(settings);
-        console.log(`\nLocal-only API: http://127.0.0.1:${settings.port}`);
+        // Recreate services a killed run left behind so that every start has empty storage.
+        await run('docker', [...compose, 'up', '--detach', '--force-recreate', '--wait', '--wait-timeout', '90'],
+            {inherit: true, signal});
+        // The build installs this SDK dependency; do not require it before it finishes.
+        const {DynamoDBClient, CreateTableCommand} = require('../src/node_modules/@aws-sdk/client-dynamodb');
+        ddb = new DynamoDBClient({region, credentials, endpoint: dynamodbEndpoint, maxAttempts: 1,
+            requestHandler: {connectionTimeout: 1000, requestTimeout: 5000, throwOnRequestTimeout: true}});
+        for (const definition of tableDefinitions(await fs.readFile(template, 'utf8'))) {
+            await ddb.send(new CreateTableCommand(definition), {abortSignal: signal});
+        }
+        closeProxy = await startLocalProxy();
+        console.log(`\nLocal-only API: http://127.0.0.1:${port}`);
         console.log('Any Basic credentials work. ACS is mocked; mail is disabled. Ctrl+C removes containers and data.\n');
-        await run('sam', samArgs, {cwd: root, env, inherit: true, signal});
+        // Dummy credentials keep SAM from handing real ones to the functions.
+        // A shell variable overrides the same-named function variable; the bucket's logical ID is no valid bucket name.
+        await run('sam', ['local', 'start-api', '--template', template, '--region', region,
+            '--port', String(samPort), '--docker-network', network, '--parameter-overrides',
+            'AuthUrl=https://unused.invalid', 'Tz=Europe/Berlin', 'SourceUrl=https://github.com/valomedia/tower-backend',
+            ...(architecture ? [`Architecture=${architecture}`] : [])], {cwd: paths.project, inherit: true, signal,
+            env: {...process.env, AWS_ACCESS_KEY_ID: credentials.accessKeyId,
+                AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey, SAM_CLI_TELEMETRY: '0', UPLOAD_BUCKET: bucket}});
     } finally {
         await closeProxy?.().catch(error => {console.error(error.message); process.exitCode ||= 1;});
         ddb?.destroy();
-        s3?.destroy();
         // Discover even interrupted Docker creates; cleanup must not use the cancelled signal.
-        if (resourcesRequested) {await removeDockerResources(name);}
-        if (directory) {await fs.rm(directory, {recursive: true, force: true});}
+        if (resourcesRequested) {await removeDockerResources();}
     }
 }
 
