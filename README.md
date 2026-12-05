@@ -28,7 +28,7 @@ The launcher ignores `.env*` and `.secrets*` and never deploys resources.
 A shell variable named like a function variable in `template.yaml`, such as `HOURS`, overrides it.
 **Keep the ports on loopback and use only test data.**
 
-After a forced kill, stop the surviving SAM process group first.
+After a forced kill, stop the surviving `sam` process first.
 The next `npm start` then recreates the storage;
 `docker compose --env-file /dev/null down --volumes` removes it without starting.
 Never use Docker prune for cleanup on a shared daemon.

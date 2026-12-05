@@ -22,7 +22,6 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const {spawn} = require('node:child_process');
-const {setTimeout: delay} = require('node:timers/promises');
 const yaml = require('js-yaml');
 const paths = require('../config/paths');
 
@@ -74,53 +73,32 @@ const compose = ['compose', '--file', path.join(paths.project, 'compose.yaml'), 
  * Run a command until it exits, without blocking the adapter that serves requests from this process.
  *
  * Unlike spawnOrFail() this rejects instead of exiting, so that the caller can still remove its Docker resources.
- * On abort or timeout the whole process group of the command is terminated, and killed if that is not enough.
+ * An abort or timeout terminates the command itself, but not processes the command started.
  *
  * @param command  The executable to run.
  * @param args  The arguments to pass to it.
- * @param options  Options for spawn(), together with the following.
+ * @param options  Options for spawn(), such as a timeout in milliseconds, together with the following.
  * @param options.signal  Aborting this stops the command and rejects with the reason of the signal.
  * @param options.inherit  Whether the command uses the terminal of this process instead of being captured.
- * @param options.timeout  Milliseconds after which the command is stopped and fails; 0 means no limit.
  *
  * @returns The trimmed standard output of the command, which is empty when the terminal is inherited.
  */
-function run(command, args, {signal, inherit = false, timeout = 0, ...options} = {}) {
+function run(command, args, {signal, inherit = false, ...options} = {}) {
     signal?.throwIfAborted();
     return new Promise((resolve, reject) => {
-        const grouped = process.platform !== 'win32';
-        const child = spawn(command, args, {...options, detached: grouped,
-            stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'pipe']});
-        let stdout = '', stderr = '', termination, timedOut = false;
-        function kill(killSignal) {
-            if (!child.pid) {return;}
-            try {
-                if (grouped) {process.kill(-child.pid, killSignal);}
-                else {child.kill(killSignal);}
-            } catch (error) {if (error.code !== 'ESRCH') {throw error;}}
-        }
-        async function terminate() {
-            kill('SIGTERM');
-            // Descendants can outlive the group leader; finish escalation before cleanup.
-            await delay(5000);
-            kill('SIGKILL');
-        }
-        function stop() {termination ??= terminate(); termination.catch(reject);}
-        const timer = timeout ? setTimeout(() => {timedOut = true; stop();}, timeout) : undefined;
+        const child = spawn(command, args, {...options, stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'pipe']});
+        let stdout = '', stderr = '';
+        const stop = () => child.kill();
         signal?.addEventListener('abort', stop, {once: true});
         child.stdout?.on('data', data => {stdout += data;});
         child.stderr?.on('data', data => {stderr += data;});
         child.once('error', reject);
-        child.once('close', async (code, exitSignal) => {
-            clearTimeout(timer);
+        // spawn() has its own signal option, but that reports an abort before the command is gone.
+        child.once('close', (code, exitSignal) => {
             signal?.removeEventListener('abort', stop);
-            try {
-                await termination;
-                if (signal?.aborted) {reject(signal.reason);}
-                else if (code !== 0 || timedOut) {
-                    reject(new Error(`${command} ${args[0]} failed (${timedOut ? 'timeout' : exitSignal || code})\n${stderr}`));
-                } else {resolve(stdout.trim());}
-            } catch (error) {reject(error);}
+            if (signal?.aborted) {reject(signal.reason);}
+            else if (code !== 0) {reject(new Error(`${command} ${args[0]} failed (${exitSignal || code})\n${stderr}`));}
+            else {resolve(stdout.trim());}
         });
     });
 }
