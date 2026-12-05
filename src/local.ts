@@ -22,18 +22,39 @@ import {S3Client} from '@aws-sdk/client-s3';
 import {randomUUID} from 'node:crypto';
 import type {HandlerDependencies} from './dependencies';
 
-// Fixed by compose.yaml: the DynamoDB service name on the SAM network, and the S3Mock port published to the browser.
+/**
+ * DynamoDB Local, by its service name on the network SAM attaches the functions to. Fixed by compose.yaml.
+ */
 const dynamodbEndpoint = 'http://dynamodb:8000';
+
+/**
+ * S3Mock, by the port it publishes on the developer's machine. Fixed by compose.yaml.
+ *
+ * This endpoint is browser-facing: handlers only presign URLs and never contact storage themselves.
+ */
 const s3Endpoint = 'http://127.0.0.1:4569';
 
 /**
+ * Tell whether the function runs in the local development server.
+ *
  * SAM sets AWS_SAM_LOCAL in every container it starts locally; deployed functions never have it.
  * Every `sam local` run therefore uses the mocks below and accepts any Basic credentials.
+ *
+ * @param env  The environment to check, which defaults to that of the process.
+ *
+ * @returns Whether to use the local dependencies instead of the cloud services.
  */
 export const isLocal = (env: Readonly<Record<string, string | undefined>> = process.env): boolean =>
     env.AWS_SAM_LOCAL === 'true';
 
-// The S3 endpoint is browser-facing: handlers presign URLs without contacting storage.
+/**
+ * Create the dependencies of the handlers for the local development server.
+ *
+ * Storage is DynamoDB Local and S3Mock, ACS is mocked, any well-formed Basic token authenticates,
+ * and no e-mail is sent. Call this only in local mode.
+ *
+ * @returns Dependencies that never reach a cloud service.
+ */
 export const createLocalDependencies = (): HandlerDependencies => {
     const options = {region: process.env.AWS_REGION!, credentials: {accessKeyId: 'local', secretAccessKey: 'local'}};
     return {

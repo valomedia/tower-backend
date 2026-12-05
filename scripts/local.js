@@ -27,17 +27,64 @@ const yaml = require('js-yaml');
 const paths = require('../config/paths');
 
 const region = 'eu-central-1';
+
+/**
+ * Dummy credentials for the storage mocks, which accept anything.
+ */
 const credentials = {accessKeyId: 'local', secretAccessKey: 'local'};
+
+/**
+ * The port of the adapter, which is the one browsers use.
+ */
 const port = 3002;
+
+/**
+ * The port of SAM's API emulation, which only the adapter uses.
+ */
 const samPort = 3003;
-// Fixed by compose.yaml.
+
+/**
+ * The network of the storage containers, which SAM attaches the functions to. Fixed by compose.yaml.
+ */
 const network = 'tower-local';
+
+/**
+ * The bucket S3Mock creates for image uploads. Fixed by compose.yaml.
+ */
 const bucket = 'tower-local-uploads';
+
+/**
+ * Where the launcher reaches DynamoDB Local to create the tables. Fixed by compose.yaml.
+ */
 const dynamodbEndpoint = 'http://127.0.0.1:8000';
+
+/**
+ * Absolute path of the deployment template, which SAM runs unmodified.
+ */
 const template = path.join(paths.project, 'template.yaml');
-// Compose would otherwise read the deployment defaults in .env.
+
+/**
+ * The docker arguments that select the storage's compose project.
+ *
+ * The empty env file keeps compose from reading the deployment defaults in .env.
+ */
 const compose = ['compose', '--file', path.join(paths.project, 'compose.yaml'), '--env-file', os.devNull];
 
+/**
+ * Run a command until it exits, without blocking the adapter that serves requests from this process.
+ *
+ * Unlike spawnOrFail() this rejects instead of exiting, so that the caller can still remove its Docker resources.
+ * On abort or timeout the whole process group of the command is terminated, and killed if that is not enough.
+ *
+ * @param command  The executable to run.
+ * @param args  The arguments to pass to it.
+ * @param options  Options for spawn(), together with the following.
+ * @param options.signal  Aborting this stops the command and rejects with the reason of the signal.
+ * @param options.inherit  Whether the command uses the terminal of this process instead of being captured.
+ * @param options.timeout  Milliseconds after which the command is stopped and fails; 0 means no limit.
+ *
+ * @returns The trimmed standard output of the command, which is empty when the terminal is inherited.
+ */
 function run(command, args, {signal, inherit = false, timeout = 0, ...options} = {}) {
     signal?.throwIfAborted();
     return new Promise((resolve, reject) => {
@@ -78,7 +125,16 @@ function run(command, args, {signal, inherit = false, timeout = 0, ...options} =
     });
 }
 
-// SAM resolves each table's !Ref to its logical ID, so that is the local table name.
+/**
+ * Read the DynamoDB tables to create from a SAM template.
+ *
+ * Each table is named after its logical ID, because that is what SAM resolves a !Ref to the table to locally.
+ * Only the properties that define keys, indexes and billing are kept; the rest is not needed locally.
+ *
+ * @param source  The YAML source of the template.
+ *
+ * @returns One CreateTable input for each AWS::DynamoDB::Table resource.
+ */
 function tableDefinitions(source) {
     const schema = yaml.DEFAULT_SCHEMA.extend(['scalar', 'sequence', 'mapping'].map(kind =>
         new yaml.Type('!', {kind, multi: true, construct: value => value})));
@@ -90,6 +146,13 @@ function tableDefinitions(source) {
             Object.entries(resource.Properties).filter(([key]) => keys.includes(key)))}));
 }
 
+/**
+ * Drop the hop-by-hop headers, which a proxy must not forward.
+ *
+ * @param headers  The headers of a request or response.
+ *
+ * @returns The remaining end-to-end headers, also without those the Connection header names.
+ */
 function endToEndHeaders(headers) {
     const excluded = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
         'te', 'trailer', 'transfer-encoding', 'upgrade',
@@ -97,6 +160,15 @@ function endToEndHeaders(headers) {
     return Object.fromEntries(Object.entries(headers).filter(([name]) => !excluded.includes(name)));
 }
 
+/**
+ * Start the adapter that browsers talk to in place of SAM.
+ *
+ * It forwards every request to SAM and supplies what the API emulation of SAM lacks: it strips the /api prefix
+ * tower-staff uses, adds the Basic challenge to 401 responses, and allows any origin through CORS.
+ * Routing and authorization stay in SAM.
+ *
+ * @returns A function that stops the adapter and closes its connections.
+ */
 async function startLocalProxy() {
     const server = http.createServer((request, response) => {
         let receivedResponse = false;
@@ -140,6 +212,12 @@ async function startLocalProxy() {
     });
 }
 
+/**
+ * Remove the storage containers, their network, and any Lambda containers SAM left attached to it.
+ *
+ * This takes no abort signal, because it has to run after the launcher was interrupted.
+ * A failing step is reported and sets the exit code, but does not stop the remaining steps.
+ */
 async function removeDockerResources() {
     async function cleanup(args) {
         try {return await run('docker', args, {timeout: 60_000});}
@@ -152,6 +230,11 @@ async function removeDockerResources() {
     await cleanup([...compose, 'down', '--volumes', '--timeout', '0']);
 }
 
+/**
+ * Build the handlers, start the storage and the adapter, and run SAM until it exits or the launcher is interrupted.
+ *
+ * However this ends, the adapter is stopped and the Docker resources are removed before it returns.
+ */
 async function main() {
     const controller = new AbortController();
     const signal = controller.signal;
