@@ -12,30 +12,26 @@ npm ci
 npm start
 ```
 
-Point your frontend at `http://127.0.0.1:3002/api` (no stage prefix);
-the adapter strips `/api` before forwarding to SAM.
+Point your frontend at `http://127.0.0.1:3002`.
+The adapter strips `/api` before forwarding to SAM.
 Requests from any origin are accepted.
-Any Basic-auth username/password works; use invented credentials.
-If the browser does not prompt, open `/assistanceToken` at that address first.
+Any Basic-auth username/password works.
 ACS is mocked (no real calls), email is disabled, and images use S3Mock.
 Each start builds the handlers and creates empty disposable storage.
-Functions run on the Docker host's CPU architecture, not the deployed one.
-Restart after source changes; Ctrl+C stops the server and removes its containers.
 
-The ports are fixed: 3002 (API), 3003 (internal SAM), 4569 (images), and 8000 (DynamoDB Local).
+The ports are fixed: 
+3002 (API),
+3003 (internal SAM),
+4569 (images),
+and 8000 (DynamoDB Local).
 Only one server can run per Docker daemon.
 The launcher ignores `.env*` and `.secrets*` and never deploys resources.
 A shell variable named like a function variable in `template.yaml`, such as `HOURS`, overrides it.
-**Keep the ports on loopback and use only test data.**
-
-After a forced kill, stop the surviving `sam` process first.
-The next `npm start` then recreates the storage;
-`docker compose --env-file /dev/null down --volumes` removes it without starting.
-Never use Docker prune for cleanup on a shared daemon.
 
 ### Opt-in devcontainer
 
-Select `.devcontainer/docker/devcontainer.json`, then run the commands above inside it.
+To be able to run the local backend in the devcontainer,
+use the configuration at `.devcontainer/docker/devcontainer.json`.
 It runs its own Docker daemon in a privileged container and forwards ports 3002 and 4569;
 **use only trusted code, since privileged mode grants control over the host.**
 The standard devcontainer is unchanged.
