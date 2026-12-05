@@ -2,7 +2,10 @@
   "name": "${containerWorkspaceFolderBasename}",
   "build": {
     "dockerfile": "Dockerfile",
-    "context": ".."
+    "context": "..",
+    "options": [
+      "--build-context=aws=${localEnv:HOME}${localEnv:USERPROFILE}/.aws"
+    ]
   },
   "features": {
     "ghcr.io/devcontainers/features/aws-cli:1": {}

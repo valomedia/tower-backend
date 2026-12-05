@@ -17,3 +17,7 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     pipx install "aws-sam-cli==${AWS_SAM_CLI_VERSION}"; \
     sam --version
+
+# Copy the host's AWS config.
+# The `aws` build context is the host's `~/.aws`, see devcontainer.json.
+COPY --from=aws --chown=node:node config /home/node/.aws/config
