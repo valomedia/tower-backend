@@ -22,7 +22,7 @@ import {SendEmailCommand, SESv2Client} from '@aws-sdk/client-sesv2';
 import {CommunicationIdentityClient} from '@azure/communication-identity';
 import {AzureKeyCredential} from '@azure/core-auth';
 import https from 'node:https';
-import {createLocalDependencies, getLocalConfig} from './local';
+import {createLocalDependencies, isLocal} from './local';
 
 export type HandlerDependencies = {
     ddb: Pick<DynamoDBClient, 'send'>;
@@ -34,8 +34,7 @@ export type HandlerDependencies = {
 
 // Select the environment once, before constructing any cloud clients.
 export const createDependencies = (): HandlerDependencies => {
-    const localConfig = getLocalConfig();
-    if (localConfig) {return createLocalDependencies(localConfig);}
+    if (isLocal()) {return createLocalDependencies();}
 
     const region = process.env.AWS_REGION!;
     const authUrl = process.env.AUTH_URL!;

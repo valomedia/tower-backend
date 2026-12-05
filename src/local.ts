@@ -22,44 +22,23 @@ import {S3Client} from '@aws-sdk/client-s3';
 import {randomUUID} from 'node:crypto';
 import type {HandlerDependencies} from './dependencies';
 
-type LocalConfig = {
-    dynamodbEndpoint: 'http://dynamodb:8000';
-    s3Endpoint: string;
-};
+// Fixed by compose.yaml: the DynamoDB service name on the SAM network, and the S3Mock port published to the browser.
+const dynamodbEndpoint = 'http://dynamodb:8000';
+const s3Endpoint = 'http://127.0.0.1:4569';
 
 /**
- * Return local endpoints only when explicitly enabled inside SAM's Lambda runtime.
- * Disabled local mode returns undefined; incomplete or unsafe configuration throws
- * instead of silently falling back to cloud services.
- * The S3 endpoint is browser-facing: handlers presign URLs without contacting storage.
+ * SAM sets AWS_SAM_LOCAL in every container it starts locally; deployed functions never have it.
+ * Every `sam local` run therefore uses the mocks below and accepts any Basic credentials.
  */
-export const getLocalConfig = (
-    env: Readonly<Record<string, string | undefined>> = process.env
-): LocalConfig | undefined => {
-    if (env.TOWER_LOCAL !== 'true') {return undefined;}
-    if (env.AWS_SAM_LOCAL !== 'true') {
-        throw new Error('TOWER_LOCAL=true requires AWS_SAM_LOCAL=true');
-    }
-    if (env.TOWER_LOCAL_DYNAMODB_ENDPOINT !== 'http://dynamodb:8000') {
-        throw new Error('TOWER_LOCAL_DYNAMODB_ENDPOINT must be http://dynamodb:8000');
-    }
+export const isLocal = (env: Readonly<Record<string, string | undefined>> = process.env): boolean =>
+    env.AWS_SAM_LOCAL === 'true';
 
-    const s3Endpoint = env.TOWER_LOCAL_S3_ENDPOINT;
-    // Validate the raw URL so URL normalization cannot hide paths or alternate host spellings.
-    const match = s3Endpoint?.match(/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::([0-9]+))?$/);
-    if (!match || match[0] !== s3Endpoint || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) {
-        throw new Error('TOWER_LOCAL_S3_ENDPOINT must be an HTTP loopback origin without credentials, path, query or fragment');
-    }
-
-    return {dynamodbEndpoint: env.TOWER_LOCAL_DYNAMODB_ENDPOINT, s3Endpoint};
-};
-
-// Called only after getLocalConfig validates the SAM gates and loopback endpoints.
-export const createLocalDependencies = (config: LocalConfig): HandlerDependencies => {
+// The S3 endpoint is browser-facing: handlers presign URLs without contacting storage.
+export const createLocalDependencies = (): HandlerDependencies => {
     const options = {region: process.env.AWS_REGION!, credentials: {accessKeyId: 'local', secretAccessKey: 'local'}};
     return {
-        ddb: new DynamoDBClient({...options, endpoint: config.dynamodbEndpoint}),
-        s3: new S3Client({...options, endpoint: config.s3Endpoint, forcePathStyle: true}),
+        ddb: new DynamoDBClient({...options, endpoint: dynamodbEndpoint}),
+        s3: new S3Client({...options, endpoint: s3Endpoint, forcePathStyle: true}),
         communicationIdentityClient: createLocalIdentityClient(),
         async authenticate(token) {
             const principalId = getLocalPrincipalId(token);
@@ -74,7 +53,7 @@ export const createLocalDependencies = (config: LocalConfig): HandlerDependencie
  * Supply the ACS identity methods used by the handlers without any network requests.
  * JWT-shaped fixtures carry realistic identity/expiry fields but invalid signatures;
  * they can be decoded by clients, never used to authorize real calls or media sessions.
- * Instantiate only after getLocalConfig has validated both local-mode gates.
+ * Instantiate only in local mode.
  */
 export const createLocalIdentityClient = (): Pick<CommunicationIdentityClient, 'createUser' | 'getToken'> => ({
     async createUser() {
