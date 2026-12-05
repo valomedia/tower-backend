@@ -1,0 +1,30 @@
+{
+  "name": "${containerWorkspaceFolderBasename}",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": "../.."
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/aws-cli:1": {},
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+  },
+  "runArgs": ["--network=host"],
+  "containerEnv": {
+    "TOWER_LOCAL_HOST_WORKSPACE": "${localWorkspaceFolder}"
+  },
+  "otherPortsAttributes": {
+    "onAutoForward": "ignore"
+  },
+  "postCreateCommand": "npm ci && npm ci --prefix src",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "amazonwebservices.aws-toolkit-vscode",
+        "dbaeumer.vscode-eslint"
+      ]
+    },
+    "jetbrains": {
+      "backend": "WebStorm"
+    }
+  }
+}

@@ -2,6 +2,55 @@
 
 AWS SAM backend for Tower.
 
+## Local development
+
+Requires Node.js 24, npm, Docker, and AWS SAM CLI 1.171.0+.
+No cloud credentials or assistant accounts are needed.
+
+```sh
+npm ci
+npm start
+```
+
+Point your frontend at `http://127.0.0.1:3001` (no stage prefix).
+Any Basic-auth username/password works; use invented credentials.
+If the browser does not prompt, open `/assistanceToken` at that address first.
+ACS is mocked (no real calls), email is disabled, and images use S3Mock.
+Each start builds the handlers and creates empty disposable storage.
+Restart after source changes; Ctrl+C stops the server and removes its containers.
+
+The default frontend origin is `http://localhost:3000`.
+To change it:
+
+```sh
+TOWER_LOCAL_ORIGIN=http://localhost:5173 npm start
+```
+
+Optional shell settings: `TOWER_LOCAL_PORT` (API, 3001),
+`TOWER_LOCAL_SAM_PORT` (internal SAM, 3002), and `TOWER_LOCAL_S3_PORT` (images, 4569).
+Use distinct ports and an origin without a trailing slash.
+The launcher ignores `.env*` and `.secrets*` and never deploys resources.
+**Keep the ports on loopback, use only test data, and never deploy `.local/`.**
+
+### Opt-in devcontainer
+
+Select `.devcontainer/docker/devcontainer.json`, then run the commands above inside it.
+It shares the host Docker socket and host network;
+**use only trusted code, since Docker access grants control over the host.**
+The standard devcontainer is unchanged.
+
+Use local rootful Linux Docker, or Docker Desktop 4.34+ with Linux containers
+and [host networking enabled](https://docs.docker.com/engine/network/drivers/host/).
+Bind-mount the workspace; on Windows, open it from WSL.
+Remote daemons, rootless Docker, and volume-only workspaces are unsupported.
+The container sets `TOWER_LOCAL_HOST_WORKSPACE` for SAM's host bind mounts automatically.
+Open the API directly on the Docker host; no IDE port forwarding is needed.
+
+After a forced kill, stop the surviving SAM process group for that run first.
+Remove only services labelled `tower.local.run=tower-local-<UUID>`,
+SAM Lambda containers on that run's labelled network, and that network.
+Leave unrelated containers intact; never use Docker prune for cleanup.
+
 ## Usage
 
 To deploy the service, configure the environment variables and execute the deploy-script.

@@ -11,7 +11,9 @@ and Azure Communication Services integration.
 
 ## Layout
 
-- `src/handlers.ts` contains the exported Lambda handlers.
+- `src/handlers.ts` defines and exports the Lambda handlers
+  in an immediately invoked function expression with injected dependencies;
+  `src/dependencies.ts` selects cloud services or the gated mocks in `src/local.ts`.
 - `src/helpers.ts` and `src/types.ts` contain shared helper logic and data shapes.
 - `src/test/` contains Node test-runner tests for helper behavior.
 - `template.yaml` defines the SAM application and handler wiring.
@@ -65,6 +67,36 @@ and `.secrets.<config>`, which are ignored by git.
 Never commit secrets, access keys, or deployment-only local configuration.
 Do not read or print secret files unless the task explicitly requires it.
 
+## Local Development
+
+- `npm start` builds the handlers and starts `sam local start-api`
+  with disposable DynamoDB Local and S3Mock containers.
+  It requires Docker and SAM; it does not deploy resources.
+- `scripts/local.js` owns local configuration, startup, cleanup, and the browser adapter.
+  Derive routes and table schemas from `template.yaml`; do not maintain a second copy.
+  The adapter supplies the Basic challenge and CORS headers SAM omits on gateway errors.
+  Point browsers at the adapter (3001), not internal SAM (3002).
+  Keep routing and authorization in SAM.
+- SDK bootstrap requests need `throwOnRequestTimeout: true`;
+  Smithy's `requestTimeout` otherwise only warns.
+  Readiness checks must pass their deadline-linked signal to in-flight SDK requests.
+- Local mocks require both `TOWER_LOCAL=true` and `AWS_SAM_LOCAL=true`.
+  Select dependencies before creating clients; keep local-mode branches out of application handlers.
+  Keep arbitrary-password authentication and cloud-service mocks out of the deployment template.
+  Never load deployment env/secrets files in the local launcher.
+- `.devcontainer/docker/devcontainer.json` is the opt-in Docker-outside-of-Docker configuration.
+  It shares the host socket and host networking; it does not need privileged mode.
+  Keep Docker access out of the standard devcontainer.
+- Local SAM `CodeUri` must stay relative to the generated template.
+  `TOWER_LOCAL_HOST_WORKSPACE` maps that template directory with `--docker-volume-basedir`
+  so a host daemon mounts the host build, not a devcontainer-only path.
+  Keep SAM API/runtime and storage ports on loopback; only the devcontainer uses host networking.
+- On the shared daemon, cleanup selects services/networks by the unique `tower.local.run` label
+  and SAM Lambda containers by both their label and that run's network ID.
+  Never remove unrelated attachments or prune shared Docker resources.
+- Local tooling has no committed automated tests.
+  Verify changes directly; SAM/Docker networking, image transfers, and restart reset need Docker/SAM.
+
 ## Deployment Safety
 
 Deployment requires authenticated `aws` and `sam` CLIs and can change AWS resources.
@@ -80,6 +112,7 @@ Do not hand-edit or commit generated output under:
 
 - `build/`
 - `build-test/`
+- `.local/` (generated local SAM configuration)
 - `node_modules/`
 - `src/node_modules/`
 
