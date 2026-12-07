@@ -12,3 +12,11 @@ permissions:
 jobs:
   ci:
     uses: valomedia/github-workflows/.github/workflows/node-npm-ci.yml@0e24ac0bdeb710a9d37ff088d95fe8789a8d4516 # v1.2.1
+    with:
+      integration-install-command: |
+        pipx install --force 'aws-sam-cli==1.171.0'
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        "$HOME/.local/bin/sam" --version
+        docker info
+        docker compose version
+      integration-test-command: npm run test:integration

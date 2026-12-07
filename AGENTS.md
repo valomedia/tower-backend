@@ -15,7 +15,8 @@ and Azure Communication Services integration.
   in an immediately invoked function expression with injected dependencies;
   `src/dependencies.ts` selects cloud services or the gated mocks in `src/local.ts`.
 - `src/helpers.ts` and `src/types.ts` contain shared helper logic and data shapes.
-- `src/test/` contains Node test-runner tests for helper behavior.
+- `src/**/*.test.ts` contains Node test-runner unit tests beside the modules they test.
+- `tests/integration/` contains HTTP tests against the full local development stack.
 - `template.yaml` defines the SAM application and handler wiring.
 - `compose.yaml` defines the storage containers of the local development server.
 - `scripts/` contains root orchestration scripts for build, test, clean, and deploy.
@@ -37,8 +38,13 @@ Do not move Lambda dependencies into the root package unless the runtime/build l
 
 - `npm ci` installs the root script dependencies.
 - `npm test` installs `src` dependencies, compiles tests with `src/tsconfig.test.json`,
-  and runs `node --test` against `build-test/test/*.test.js`.
-- `npm run lint` installs `src` dependencies and runs ESLint against the TypeScript source.
+  and runs `node --test` against `build-test/unit/`, never integration tests.
+- `npm run test:integration` starts the local server, compiles `tsconfig.integration.json`,
+  and runs serial Node tests from `build-test/integration/`, then awaits server cleanup.
+  Requires Docker with Compose and SAM; stop any existing local server first.
+  To typecheck without Docker/SAM after installing `src` dependencies:
+  `node src/node_modules/typescript/bin/tsc -p tsconfig.integration.json --noEmit`.
+- `npm run lint` installs `src` dependencies and runs ESLint against source and integration TypeScript.
 - `npm run build` installs `src` dependencies,
   prepares production dependencies in `build/`,
   and compiles `src/handlers.ts` using the root `tsconfig.json`.
@@ -107,8 +113,12 @@ Do not read or print secret files unless the task explicitly requires it.
 - Outside the devcontainer the Docker daemon is shared.
   Cleanup removes only the compose project and SAM Lambda containers attached to its network.
   Never remove unrelated containers or prune shared Docker resources.
-- Local tooling has no committed automated tests.
-  Verify changes directly; SAM/Docker networking, image transfers, and restart reset need Docker/SAM.
+- `npm run test:integration` exercises the adapter, SAM routing/authorization, handlers,
+  DynamoDB Local, and S3Mock; it does not contact real ACS or send email.
+  CI installs SAM and runs it through the existing reusable workflow's integration inputs.
+  Keep queue scenarios serial and renew between cold invocations: requests expire after 30 seconds.
+  Never overlap keepalive with begin/cancel, because renewal can recreate a removed request.
+  Poll read assertions for eventual consistency, not non-idempotent writes.
 
 ## Deployment Safety
 

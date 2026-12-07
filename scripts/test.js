@@ -29,8 +29,11 @@ process.on('unhandledRejection', err => {
     throw err
 });
 
+const fs = require('node:fs');
+const path = require('node:path');
 const paths = require('../config/paths');
 const { spawnOrFail } = require('./lib');
 
 spawnOrFail('npm', ['ci', '--include=dev'], {cwd: paths.src}, false);
+fs.rmSync(path.join(paths.project, 'build-test/unit'), {recursive: true, force: true});
 spawnOrFail('npm', ['test'], {cwd: paths.src});

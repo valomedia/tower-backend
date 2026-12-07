@@ -14,8 +14,8 @@
     "removeComments": true,
 
     "rootDir": ".",
-    "outDir": "../build-test",
+    "outDir": "../build-test/unit",
     "types": ["node"]
   },
-  "include": ["helpers.ts", "handlers.ts", "test/**/*.test.ts"]
+  "include": ["**/*.test.ts"]
 }
