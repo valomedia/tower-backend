@@ -15,8 +15,9 @@ jobs:
     with:
       integration-install-command: |
         pipx install --force 'aws-sam-cli==1.171.0'
-        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-        "$HOME/.local/bin/sam" --version
+        sam_bin_dir="$(pipx environment --value PIPX_BIN_DIR)"
+        echo "$sam_bin_dir" >> "$GITHUB_PATH"
+        "$sam_bin_dir/sam" --version
         docker info
         docker compose version
       integration-test-command: npm run test:integration
