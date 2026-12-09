@@ -119,6 +119,10 @@ Do not read or print secret files unless the task explicitly requires it.
   Keep queue scenarios serial and renew between cold invocations: requests expire after 30 seconds.
   Never overlap keepalive with begin/cancel, because renewal can recreate a removed request.
   Poll read assertions for eventual consistency, not non-idempotent writes.
+- SAM CLI 1.171.0 turns authorizer `Unauthorized` rejections into HTTP 502 instead of API Gateway's 401.
+  Malformed-token rejection is covered in `src/local.test.ts`;
+  integration tests retain strict missing-header 401 and valid-Basic principal checks.
+  Do not accept 5xx responses or change production authentication to accommodate this emulator limitation.
 
 ## Deployment Safety
 

@@ -82,12 +82,8 @@ describe('local development stack', {concurrency: false}, () => {
             assert.equal(response.headers.get('access-control-allow-origin'), browserOrigin);
             assert.equal(response.headers.get('access-control-allow-credentials'), 'true');
         }
-        const invalid = await fetch(`${origin}/api/assistanceToken`, {
-            headers: {authorization: 'Bearer not-a-basic-token'},
-            signal: AbortSignal.any([t.signal, AbortSignal.timeout(60_000)])
-        });
-        await invalid.text();
-        assert.equal(invalid.status, 401);
+        // SAM CLI 1.171.0 turns authorizer 'Unauthorized' rejections into 502, not API Gateway's 401.
+        // Malformed-token rejection is covered in src/local.test.ts instead of accepting 5xx here.
         const api = client(t.signal);
         const {userToken} = await api<{userToken: UserToken}>('/assistanceToken', undefined, staff);
         assertToken(userToken, assistant, 'voip');
