@@ -3,7 +3,7 @@
 # Dev container for tower-backend.
 #
 
-FROM mcr.microsoft.com/devcontainers/typescript-node:5.2.5-24-bookworm
+FROM mcr.microsoft.com/devcontainers/base:2-debian12
 
 ENV PIPX_BIN_DIR=/usr/local/bin \
     PIPX_HOME=/opt/pipx
@@ -20,4 +20,4 @@ RUN set -eux; \
 
 # Copy the host's AWS config.
 # The `aws` build context is the host's `~/.aws`, see devcontainer.json.
-COPY --from=aws --chown=node:node config /home/node/.aws/config
+COPY --from=aws --chown=vscode:vscode config /home/vscode/.aws/config
