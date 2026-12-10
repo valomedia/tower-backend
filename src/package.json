@@ -13,7 +13,7 @@
   },
   "scripts": {
     "lint": "eslint \"**/*.ts\"",
-    "test": "tsc -p tsconfig.test.json && NODE_PATH=./node_modules node --test ../build-test/test/*.test.js"
+    "test": "tsc -p tsconfig.test.json && NODE_PATH=./node_modules node --test \"../build-test/unit/**/*.test.js\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

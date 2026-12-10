@@ -41,6 +41,22 @@ The nested daemon keeps its images in the named volumes
 Rebuilding the devcontainer empties them, so the next start pulls about 1.7 GB of images again.
 They outlive a deleted devcontainer; remove them on the host with `docker volume rm`.
 
+## Tests
+
+```sh
+npm test                 # Fast unit tests; no Docker or SAM needed.
+npm run test:integration # Full local stack; same prerequisites as npm start.
+```
+
+Unit tests live beside their modules in `src/`.
+Integration tests live in `tests/integration/` and exercise the HTTP API,
+including authentication, profiles, the assistance lifecycle, and image upload/download.
+The integration command starts its own local server, waits for readiness,
+and stops it and removes its disposable storage afterward, even when tests fail.
+Stop any existing local server first; the fixed ports and Docker network cannot be shared.
+ACS and email remain mocked, just as with `npm start`; no cloud credentials are needed.
+Both suites run in CI.
+
 ## Usage
 
 To deploy the service, configure the environment variables and execute the deploy-script.

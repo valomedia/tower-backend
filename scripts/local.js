@@ -199,7 +199,7 @@ async function startLocalProxy() {
 async function removeDockerResources() {
     async function cleanup(args) {
         try {return await run('docker', args, {timeout: 60_000});}
-        catch (error) {console.error(`Local Docker cleanup failed: ${error.message}`); process.exitCode ||= 1;}
+        catch (error) {console.error(`Local Docker cleanup failed: ${error.message}`); process.exitCode = 1;}
     }
     // A killed SAM leaves its Lambda containers attached, which would block removing the network.
     const lambdas = await cleanup(['ps', '--all', '--quiet', '--filter', `network=${network}`,
@@ -251,7 +251,7 @@ async function main() {
             env: {...process.env, AWS_ACCESS_KEY_ID: credentials.accessKeyId,
                 AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey, SAM_CLI_TELEMETRY: '0', UPLOAD_BUCKET: bucket}});
     } finally {
-        await closeProxy?.().catch(error => {console.error(error.message); process.exitCode ||= 1;});
+        await closeProxy?.().catch(error => {console.error(error.message); process.exitCode = 1;});
         ddb?.destroy();
         // Discover even interrupted Docker creates; cleanup must not use the cancelled signal.
         if (resourcesRequested) {await removeDockerResources();}
