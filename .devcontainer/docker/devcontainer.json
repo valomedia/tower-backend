@@ -7,9 +7,13 @@
       "--build-context=aws=${localEnv:HOME}${localEnv:USERPROFILE}/.aws"
     ]
   },
+  "remoteUser": "vscode",
   "features": {
     "ghcr.io/devcontainers/features/aws-cli:1": {},
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/node:2": {
+      "version": "24"
+    }
   },
   "forwardPorts": [3002, 4569],
   "portsAttributes": {

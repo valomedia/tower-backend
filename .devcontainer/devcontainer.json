@@ -7,8 +7,12 @@
       "--build-context=aws=${localEnv:HOME}${localEnv:USERPROFILE}/.aws"
     ]
   },
+  "remoteUser": "vscode",
   "features": {
-    "ghcr.io/devcontainers/features/aws-cli:1": {}
+    "ghcr.io/devcontainers/features/aws-cli:1": {},
+    "ghcr.io/devcontainers/features/node:2": {
+      "version": "24"
+    }
   },
   "postCreateCommand": "npm install && cd src && npm install",
   "customizations": {
