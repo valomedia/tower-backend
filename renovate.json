@@ -9,5 +9,14 @@
         "# renovate: datasource=(?<datasource>[^\\s]+) depName=(?<depName>[^\\s]+) versioning=(?<versioning>[^\\s]+)\\s+ARG AWS_SAM_CLI_VERSION=(?<currentValue>[^\\s]+)"
       ]
     }
+  ],
+  "packageRules": [
+    {
+      "description": "Automerge stable minor updates when CI passes.",
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": ">=1.0.0",
+      "automerge": true,
+      "automergeType": "pr"
+    }
   ]
 }
