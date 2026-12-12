@@ -3,7 +3,7 @@
 # Dev container for tower-backend.
 #
 
-FROM mcr.microsoft.com/devcontainers/base:2-debian12
+FROM mcr.microsoft.com/devcontainers/base:2-debian13
 
 ENV PIPX_BIN_DIR=/usr/local/bin \
     PIPX_HOME=/opt/pipx
