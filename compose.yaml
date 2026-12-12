@@ -11,7 +11,7 @@ name: tower-local
 
 services:
   dynamodb:
-    image: amazon/dynamodb-local:3.3.0
+    image: amazon/dynamodb-local:3.3.2
     command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
     ports:
       - "127.0.0.1:8000:8000"
