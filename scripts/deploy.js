@@ -47,6 +47,7 @@ let
     extraHours,
     holidays,
     hoursDescription,
+    voucherTypes,
     tz,
     mailFromAddress,
     mailDomain,
@@ -161,6 +162,10 @@ function loadEnv() {
     extraHours = process.env.EXTRA_HOURS;
     holidays = process.env.HOLIDAYS;
     hoursDescription = process.env.HOURS_DESCRIPTION;
+    // Preserve JSON through SAM's quote unescaping and legacy ParameterKey= parser.
+    voucherTypes = JSON.stringify(JSON.parse(process.env.VOUCHER_TYPES || '[]'))
+        .replace(/\\(["\\])|(['=])/g, (_, escaped, literal) =>
+            `\\u${(escaped || literal).charCodeAt(0).toString(16).padStart(4, '0')}`);
     tz = process.env.TZ;
     mailFromAddress = process.env.MAIL_FROM_ADDRESS;
     mailDomain = mailFromAddress
@@ -222,8 +227,8 @@ spawnOrFail(
 console.log('\nDeploying serverless application');
 console.log(`Deploying to stage ${stage} of stack ${stack}`);
 console.log(`Using auth url ${authUrl}, ACS endpoint ${communicationServicesEndpoint}`);
-// Each entry is wrapped as Key="Value" so SAM accepts empty values and any whitespace in the value. SAM strips a
-// matching outer pair of quotes before parsing the Key=Value pair.
+// Quote values so SAM accepts empty values and whitespace.
+// VoucherTypes uses single quotes around JSON with escaped string content.
 let parameterOverrides = [
     ['StageName', stage],
     ['AuthUrl', authUrl],
@@ -234,11 +239,14 @@ let parameterOverrides = [
     ['ExtraHours', extraHours],
     ['Holidays', holidays],
     ['HoursDescription', hoursDescription],
+    ['VoucherTypes', voucherTypes],
     ['Tz', tz],
     ['MailFromAddress', mailFromAddress],
     ['MailDomain', mailDomain],
     ['SourceUrl', sourceUrl]
-].map(([key, value]) => `${key}="${value || ''}"`);
+].map(([key, value]) => key === 'VoucherTypes'
+    ? `${key}='${value}'`
+    : `${key}="${value || ''}"`);
 spawnOrFail(
     'sam',
     [

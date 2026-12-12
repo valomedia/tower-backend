@@ -50,7 +50,7 @@ npm run test:integration # Full local stack; same prerequisites as npm start.
 
 Unit tests live beside their modules in `src/`.
 Integration tests live in `tests/integration/` and exercise the HTTP API,
-including authentication, profiles, the assistance lifecycle, and image upload/download.
+including authentication, profiles, the assistance lifecycle, vouchers, and image upload/download.
 The integration command starts its own local server, waits for readiness,
 and stops it and removes its disposable storage afterward, even when tests fail.
 Stop any existing local server first; the fixed ports and Docker network cannot be shared.
@@ -209,6 +209,22 @@ This is ignored if `HOURS` is unset.
 
 This is a string describing the opening hours in a human-readable way. This is ignored if `HOURS` is unset.
 
+### `VOUCHER_TYPES`
+
+A JSON array of advertised voucher presets, each with `name`, `minutes`, and `validityDays`.
+`minutes` and `validityDays` are positive integers;
+a validity day is exactly 24 hours starting when the voucher is redeemed.
+Leave unset or empty to advertise no presets (`[]`).
+
+```dotenv
+VOUCHER_TYPES='[{"name":"MINI","minutes":20,"validityDays":30},{"name":"BASIC","minutes":50,"validityDays":30},{"name":"POWER","minutes":100,"validityDays":30}]'
+```
+
+Only `GET /` uses these presets, returning them as `voucherTypes`.
+They are not an allowlist: assistants can create vouchers with other names, minute amounts, and validity periods.
+For local development, pass this as a shell variable to `npm start`;
+the launcher does not load `.env` files.
+
 ### `TZ`
 
 Timezone to use for opening hours. If this is unset, the server's timezone will be used.
@@ -268,6 +284,7 @@ which is currently always `"Success"`,
 along with an `apiVersion`-string
 containing the major and minor version of the backend,
 the `sourceUrl` where the code can be downloaded,
+a `voucherTypes` array containing the configured presets,
 and an `openingHours`-object.
 The latter will give the current `time` (as hh:mm)
 in the time zone the service operates in,
@@ -284,6 +301,7 @@ Response format:
     message: "Success",
     apiVersion: string,
     sourceUrl: string,
+    voucherTypes: {name: string, minutes: number, validityDays: number}[],
     openingHours: {
         time: string,
         status: "open"|"closed",
@@ -300,6 +318,11 @@ Example response:
     "message": "Success",
     "apiVersion": "1.0",
     "sourceUrl": "https://github.com/valomedia/tower-backend",
+    "voucherTypes": [
+        {"name": "MINI", "minutes": 20, "validityDays": 30},
+        {"name": "BASIC", "minutes": 50, "validityDays": 30},
+        {"name": "POWER", "minutes": 100, "validityDays": 30}
+    ],
     "openingHours": {
         "time": "13:37",
         "status": "open",
@@ -317,6 +340,71 @@ Example response:
     }
 }
 ```
+
+### `POST /createVouchers`
+
+Requires assistant HTTP Basic authentication.
+Creates an atomic batch of vouchers with the supplied terms, regardless of `VOUCHER_TYPES`.
+The name is stored verbatim for display and has no other meaning.
+
+Request example:
+
+```json
+{"quantity": 2, "name": "Custom voucher", "minutes": 17, "validityDays": 7}
+```
+
+- `quantity`: integer from 1 through 100 (the DynamoDB transaction limit).
+- `name`: a nonblank string of at most 256 characters.
+- `minutes`: positive safe integer.
+- `validityDays`: positive integer of fixed 24-hour days after redemption.
+  The validity end must remain before year 10000 even if redeemed at the end of the 730-day window.
+
+Response example (`200 OK`):
+
+```json
+{
+    "codes": ["ABCD-2345", "EFGH-6789"],
+    "expiresOn": "2028-06-11T12:00:00.000Z"
+}
+```
+
+Codes contain only `A–Z` excluding `I` and `O`, and `2–9`, in `XXXX-XXXX` format.
+`expiresOn` is the shared UTC redemption deadline, 730 days after creation.
+No validity end or redeeming username is stored until redemption.
+Invalid input returns `400`; missing or invalid assistant credentials return `401`.
+A successful response contains the whole batch; collisions never overwrite existing vouchers.
+A new HTTP request creates a new batch, so do not blindly retry after an ambiguous network failure.
+
+### `POST /redeemVoucher`
+
+Redeems a voucher for the caller identified by `userId`.
+Like other caller endpoints, this uses a device UUID rather than account authentication.
+Treat caller UUIDs and voucher codes as sensitive bearer-like values.
+
+Request example:
+
+```json
+{"userId": "550e8400-e29b-41d4-a716-446655440000", "code": "ABCD-2345"}
+```
+
+Response example (`200 OK`):
+
+```json
+{"name": "Custom voucher", "minutes": 17, "validUntil": "2026-06-19T12:00:00.000Z"}
+```
+
+Supply the complete uppercase code, including its hyphen.
+`validUntil` is a UTC timestamp calculated from redemption time plus the stored `validityDays`.
+Redemption atomically stores `user_<lowercase UUID>`, sets `ValidUntil`, and resets the TTL to that time.
+Only one request can succeed, including simultaneous requests or retries by the same caller.
+Invalid UUIDs or malformed codes return `400`.
+Unknown, expired, and already redeemed codes all return `404` with `{"message":"Redeemable voucher not found"}`.
+Expired vouchers cannot be redeemed even if DynamoDB has not yet deleted them.
+
+Voucher records have creation-time indexes partitioned by minutes and validity days,
+and a validity-end index partitioned by redeeming username.
+TTL deletion is asynchronous; the table is retained on stack deletion or replacement.
+These endpoints store voucher entitlements only and do not change call-minute accounting.
 
 ### `POST /registerUser`
 

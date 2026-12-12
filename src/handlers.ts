@@ -22,6 +22,7 @@ import {
     PutItemCommand,
     QueryCommand,
     QueryCommandInput,
+    TransactWriteItemsCommand,
     UpdateItemCommand,
 } from '@aws-sdk/client-dynamodb';
 import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
@@ -48,13 +49,16 @@ import {
 } from './helpers';
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import {
+    generateVoucherCode, isVoucherCode, isVoucherType, parseVoucherTypes, SECONDS_PER_DAY, VOUCHER_REDEMPTION_DAYS
+} from './vouchers';
 
 // Preserve the SAM entrypoints while keeping runtime selection out of the handlers.
 export const {
     indexHandler, registerUserHandler, requestAssistanceHandler, awaitAssistanceHandler,
     cancelAssistanceHandler, assistanceTokenHandler, offerAssistanceHandler, beginAssistanceHandler,
     endAssistanceHandler, createImageUploadUrlHandler, createImageDownloadUrlHandler, authHandler,
-    getUserHandler, updateUserHandler
+    getUserHandler, updateUserHandler, createVouchersHandler, redeemVoucherHandler
 } = (({
     ddb, s3, communicationIdentityClient, authenticate, sendEmailConfirmation
 }: HandlerDependencies) => {
@@ -64,6 +68,7 @@ export const {
     const callRecordsTableName = process.env.CALL_RECORDS_TABLE_NAME!;
     const communicationUserIdsTableName = process.env.COMMUNICATION_USER_IDS_TABLE_NAME!;
     const userProfilesTableName = process.env.USER_PROFILES_TABLE_NAME!;
+    const vouchersTableName = process.env.VOUCHERS_TABLE_NAME!;
     const hours = process.env.HOURS
         ? process.env.HOURS.split(":").map(intervals => intervals
             .split(",")
@@ -143,6 +148,7 @@ export const {
                 message: 'Success',
                 apiVersion: API_VERSION,
                 sourceUrl,
+                voucherTypes: parseVoucherTypes(process.env.VOUCHER_TYPES),
                 openingHours: {
                     time: ('' + now.getHours()).padStart(2, '0') + ':' + ('' + now.getMinutes()).padStart(2, '0'),
                     status: (!hours || openingHours[0].some(([start, end]) => start < now && now < end))
@@ -164,6 +170,107 @@ export const {
                 }
             })
         );
+    };
+
+    /**
+     * Create an atomic batch of 1–100 vouchers for an authenticated assistant.
+     *
+     * The API authorizer protects this endpoint.
+     * Terms are independent of advertised presets; expiration is 730 fixed days from creation.
+     * Returns codes and their shared expiresOn timestamp, or 400 for invalid terms or quantity.
+     */
+    const createVouchersHandler: Handler = async (event) => {
+        const body = request(event);
+        const quantity = body?.quantity;
+        if (!isVoucherType(body) || !Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+            return response(400, 'application/json', JSON.stringify({
+                error: 'Need quantity (1–100), name (1–256 characters), positive integer minutes and validityDays'
+            }));
+        }
+        const {name, minutes, validityDays} = body;
+        const now = Math.floor(Date.now() / 1000);
+        const expires = now + VOUCHER_REDEMPTION_DAYS * SECONDS_PER_DAY;
+        const createdAt = new Date(now * 1000).toISOString();
+        const expiresOn = new Date(expires * 1000).toISOString();
+
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const codes = Array.from({length: quantity}, generateVoucherCode);
+            if (new Set(codes).size !== quantity) {continue;}
+            try {
+                await ddb.send(new TransactWriteItemsCommand({
+                    // SDK transport retries reuse this token and cannot create a partial or duplicate batch.
+                    ClientRequestToken: randomUUID(),
+                    TransactItems: codes.map(code => ({Put: {
+                        TableName: vouchersTableName,
+                        Item: {
+                            Code: {S: code}, Name: {S: name}, Minutes: {N: `${minutes}`},
+                            CreatedAt: {S: createdAt}, TTL: {N: `${expires}`}, ValidityDays: {N: `${validityDays}`}
+                        },
+                        ConditionExpression: 'attribute_not_exists(Code)'
+                    }}))
+                }));
+                return response(200, 'application/json', JSON.stringify({codes, expiresOn}));
+            } catch (err) {
+                const reasons = (err as {CancellationReasons?: {Code?: string}[]}).CancellationReasons;
+                // Only a confirmed collision is safe to retry with new codes.
+                if ((err as {name?: string}).name !== 'TransactionCanceledException'
+                    || !reasons?.some(reason => reason.Code === 'ConditionalCheckFailed')
+                    || reasons.some(reason => reason.Code !== 'None' && reason.Code !== 'ConditionalCheckFailed')) {
+                    throw err;
+                }
+            }
+        }
+        throw new Error('Unable to allocate unique voucher codes');
+    };
+
+    /**
+     * Redeem an unexpired voucher once for the caller identified by a UUID.
+     *
+     * A conditional update atomically stores the username and validity end and resets the TTL.
+     * An invocation token allows SDK retries after a lost response, but not a second HTTP redemption.
+     * Returns the voucher terms and validUntil, 400 for invalid input,
+     * or 404 for unknown, expired or already redeemed codes, including concurrent attempts.
+     */
+    const redeemVoucherHandler: Handler = async (event) => {
+        const body = request(event);
+        if (!isUUID(body?.userId) || !isVoucherCode(body?.code)) {
+            return response(400, 'application/json', JSON.stringify({error: 'Need valid userId and voucher code'}));
+        }
+        const unavailable = () => response(404, 'application/json', JSON.stringify({message: 'Redeemable voucher not found'}));
+        const {Item: voucher} = await ddb.send(new GetItemCommand({
+            TableName: vouchersTableName,
+            Key: {Code: {S: body.code}},
+            ConsistentRead: true
+        }));
+        const now = Math.floor(Date.now() / 1000);
+        if (!voucher || voucher.Username || voucher.ValidUntil || Number(voucher.TTL?.N) <= now) {
+            return unavailable();
+        }
+        const expires = now + Number(voucher.ValidityDays.N) * SECONDS_PER_DAY;
+        const validUntil = new Date(expires * 1000).toISOString();
+        try {
+            const {Attributes} = await ddb.send(new UpdateItemCommand({
+                TableName: vouchersTableName,
+                Key: {Code: {S: body.code}},
+                UpdateExpression: 'SET Username = :username, ValidUntil = :validUntil, #ttl = :ttl, RedemptionAttempt = :attempt',
+                ConditionExpression: 'attribute_exists(Code) AND ((attribute_not_exists(Username) '
+                    + 'AND attribute_not_exists(ValidUntil) AND #ttl > :now AND ValidityDays = :validityDays) '
+                    + 'OR RedemptionAttempt = :attempt)',
+                ExpressionAttributeNames: {'#ttl': 'TTL'},
+                ExpressionAttributeValues: {
+                    ':username': {S: userIdToUsername(body.userId)}, ':attempt': {S: randomUUID()},
+                    ':validUntil': {S: validUntil}, ':ttl': {N: `${expires}`}, ':now': {N: `${now}`},
+                    ':validityDays': voucher.ValidityDays
+                },
+                ReturnValues: 'ALL_NEW'
+            }));
+            return response(200, 'application/json', JSON.stringify({
+                name: Attributes!.Name.S, minutes: Number(Attributes!.Minutes.N), validUntil: Attributes!.ValidUntil.S
+            }));
+        } catch (err) {
+            if ((err as {name?: string}).name === 'ConditionalCheckFailedException') {return unavailable();}
+            throw err;
+        }
     };
 
     // noinspection JSUnusedGlobalSymbols
@@ -800,6 +907,6 @@ export const {
         indexHandler, registerUserHandler, requestAssistanceHandler, awaitAssistanceHandler,
         cancelAssistanceHandler, assistanceTokenHandler, offerAssistanceHandler, beginAssistanceHandler,
         endAssistanceHandler, createImageUploadUrlHandler, createImageDownloadUrlHandler, authHandler,
-        getUserHandler, updateUserHandler
+        getUserHandler, updateUserHandler, createVouchersHandler, redeemVoucherHandler
     };
 })(createDependencies());
