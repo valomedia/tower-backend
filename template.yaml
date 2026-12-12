@@ -38,6 +38,10 @@ Parameters:
     Description: Human-readable description for the opening hours.
     Default: ""
     Type: String
+  VoucherTypes:
+    Description: JSON array of advertised voucher types (name, minutes, validityDays)
+    Default: "[]"
+    Type: String
   Tz:
     Description: The time zone to use for the opening hours
     Default: ""
@@ -89,6 +93,8 @@ Globals:
         CALL_RECORDS_TABLE_NAME: !Ref CallRecords
         COMMUNICATION_USER_IDS_TABLE_NAME: !Ref CommunicationUserIds
         USER_PROFILES_TABLE_NAME: !Ref UserProfiles
+        VOUCHERS_TABLE_NAME: !Ref Vouchers
+        VOUCHER_TYPES: !Ref VoucherTypes
         AUTH_URL: !Ref AuthUrl
         COMMUNICATION_SERVICES_ENDPOINT: !Ref CommunicationServicesEndpoint
         COMMUNICATION_SERVICES_ACCESSKEY: !Ref CommunicationServicesAccesskey
@@ -246,6 +252,56 @@ Resources:
               KeyType: HASH
           Projection:
             ProjectionType: ALL
+  Vouchers:
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Type: AWS::DynamoDB::Table
+    Properties:
+      AttributeDefinitions:
+        - AttributeName: Code
+          AttributeType: S
+        - AttributeName: Minutes
+          AttributeType: N
+        - AttributeName: CreatedAt
+          AttributeType: S
+        - AttributeName: ValidityDays
+          AttributeType: N
+        - AttributeName: ValidUntil
+          AttributeType: S
+        - AttributeName: Username
+          AttributeType: S
+      BillingMode: PAY_PER_REQUEST
+      KeySchema:
+        - AttributeName: Code
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: Minutes
+          KeySchema:
+            - AttributeName: Minutes
+              KeyType: HASH
+            - AttributeName: CreatedAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: ValidityDays
+          KeySchema:
+            - AttributeName: ValidityDays
+              KeyType: HASH
+            - AttributeName: CreatedAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: Username
+          KeySchema:
+            - AttributeName: Username
+              KeyType: HASH
+            - AttributeName: ValidUntil
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: TTL
+        Enabled: true
   MailIdentity:
     Type: AWS::SES::EmailIdentity
     Condition: HasMailDomain
@@ -272,6 +328,44 @@ Resources:
             RestApiId: !Ref TowerApi
             Path: /
             Method: GET
+  TowerBackendCreateVouchersLambda:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.createVouchersHandler
+      CodeUri: build/
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !GetAtt Vouchers.Arn
+      Events:
+        Api1:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TowerApi
+            Path: /createVouchers
+            Method: POST
+  TowerBackendRedeemVoucherLambda:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.redeemVoucherHandler
+      CodeUri: build/
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt Vouchers.Arn
+      Events:
+        Api1:
+          Type: Api
+          Properties:
+            Auth:
+              Authorizer: NONE
+            RestApiId: !Ref TowerApi
+            Path: /redeemVoucher
+            Method: POST
   TowerBackendRegisterUserLambda:
     Type: AWS::Serverless::Function
     Properties:

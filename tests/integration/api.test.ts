@@ -40,11 +40,13 @@ describe('local development stack', {concurrency: false}, () => {
             assert.equal(response.headers.get('access-control-allow-credentials'), 'true');
             const body = await response.json() as {
                 message: string; apiVersion: string; sourceUrl: string;
+                voucherTypes: {name: string; minutes: number; validityDays: number}[];
                 openingHours: {time: string; status: string; schedule: Record<string, string>; description: string};
             };
             assert.equal(body.message, 'Success');
             assert.match(body.apiVersion, /^\d+\.\d+$/);
             assert.equal(body.sourceUrl, 'https://github.com/valomedia/tower-backend');
+            assert.deepEqual(body.voucherTypes, JSON.parse(process.env.VOUCHER_TYPES || '[]'));
             assert.match(body.openingHours.time, /^\d{2}:\d{2}$/);
             assert.ok(['open', 'closed'].includes(body.openingHours.status));
             assert.equal(typeof body.openingHours.schedule, 'object');
@@ -70,7 +72,8 @@ describe('local development stack', {concurrency: false}, () => {
     test('protects staff routes and passes the Basic principal to the handler', {timeout: 180_000}, async t => {
         for (const [route, method] of [
             ['/assistanceToken', 'GET'], ['/offerAssistance', 'GET'], ['/beginAssistance', 'POST'],
-            ['/endAssistance', 'POST'], ['/createImageUploadUrl', 'POST'], ['/createImageDownloadUrl', 'POST']
+            ['/endAssistance', 'POST'], ['/createImageUploadUrl', 'POST'], ['/createImageDownloadUrl', 'POST'],
+            ['/createVouchers', 'POST']
         ]) {
             const response = await fetch(`${origin}/api${route}`, {
                 method, headers: {origin: browserOrigin},
@@ -173,6 +176,39 @@ describe('local development stack', {concurrency: false}, () => {
         assert.deepEqual(await api('/endAssistance', {}, {...staff, status: 400}), {error: 'Need parameter: meeting'});
         assert.deepEqual(await api('/endAssistance', {meeting: randomUUID(), nonBillable: 'true'}, {...staff, status: 400}),
             {error: 'Parameter nonBillable must be a boolean'});
+    });
+
+    test('creates custom vouchers and redeems each only once, including competing callers', {timeout: 180_000}, async t => {
+        const api = client(t.signal);
+        const terms = {name: 'Custom integration voucher', minutes: 17, validityDays: 7};
+        const beforeCreation = Date.now();
+        const {codes, expiresOn} = await api<{codes: string[]; expiresOn: string}>(
+            '/createVouchers', {...terms, quantity: 2}, staff);
+        const day = 86_400_000;
+        assert.equal(codes.length, 2);
+        assert.equal(new Set(codes).size, 2);
+        for (const code of codes) {assert.match(code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);}
+        assert.ok(Date.parse(expiresOn) >= beforeCreation - 1000 + 730 * day);
+        assert.ok(Date.parse(expiresOn) <= Date.now() + 730 * day);
+        const userId = randomUUID();
+        const beforeRedemption = Date.now();
+        const redeemed = await api<{name: string; minutes: number; validUntil: string}>(
+            '/redeemVoucher', {userId, code: codes[0]});
+        assert.equal(redeemed.name, terms.name);
+        assert.equal(redeemed.minutes, terms.minutes);
+        assert.ok(Date.parse(redeemed.validUntil) >= beforeRedemption - 1000 + 7 * day);
+        assert.ok(Date.parse(redeemed.validUntil) <= Date.now() + 7 * day);
+        for (const caller of [userId, randomUUID()]) {
+            assert.deepEqual(await api('/redeemVoucher', {userId: caller, code: codes[0]}, {status: 404}),
+                {message: 'Redeemable voucher not found'});
+        }
+        const competitors = await Promise.all([userId, randomUUID()].map(caller =>
+            api('/redeemVoucher', {userId: caller, code: codes[1]}, {status: [200, 404]})));
+        assert.equal(competitors.filter(result => result.name === terms.name).length, 1);
+        assert.equal(competitors.filter(result => result.message === 'Redeemable voucher not found').length, 1);
+        assert.deepEqual(await api('/redeemVoucher', {userId, code: 'invalid'}, {status: 400}),
+            {error: 'Need valid userId and voucher code'});
+        await api('/createVouchers', {...terms, quantity: 0}, {...staff, status: 400});
     });
 
     test('uploads and downloads the same image bytes using the returned presigned URLs', {timeout: 180_000}, async t => {
