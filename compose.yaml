@@ -21,7 +21,7 @@ services:
       interval: 1s
       retries: 90
   s3:
-    image: adobe/s3mock:5.1.0
+    image: adobe/s3mock:5.2.3
     environment:
       COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: tower-local-uploads
     ports:
