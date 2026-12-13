@@ -22,6 +22,7 @@ import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
+import {parseVoucherTypes} from './vouchers';
 
 const project = resolve(process.cwd(), '..');
 const yaml = createRequire(resolve(project, 'package.json'))('js-yaml');
@@ -58,9 +59,9 @@ test('Vouchers has the code key, typed lookup indexes and enabled TTL', () => {
     assert.deepEqual(table.TimeToLiveSpecification, {AttributeName: 'TTL', Enabled: true});
 });
 
-test('voucher environment references the table and JSON parameter with an empty default', () => {
+test('voucher environment references the table and plain-text parameter with an empty default', () => {
     assert.equal(template.Parameters.VoucherTypes.Type, 'String');
-    assert.equal(template.Parameters.VoucherTypes.Default, '[]');
+    assert.equal(template.Parameters.VoucherTypes.Default, '');
     const variables = template.Globals.Function.Environment.Variables;
     assert.deepEqual(variables.VOUCHERS_TABLE_NAME, {Ref: 'Vouchers'});
     assert.deepEqual(variables.VOUCHER_TYPES, {Ref: 'VoucherTypes'});
@@ -141,39 +142,46 @@ function deployOverrides(voucherTypes: string | undefined, commands: Command[] =
     return args.slice(start + 1, end);
 }
 
-function voucherParameter(overrides: string[], expectedJson: string): string {
+function voucherParameter(overrides: string[], expected: string): string {
     const parameters = overrides.filter(value => value.startsWith('VoucherTypes='));
-    assert.deepEqual(parameters, [`VoucherTypes='${expectedJson}'`]);
-    return parameters[0].slice("VoucherTypes='".length, -1)
-        .replaceAll('\\ ', ' ').replaceAll('\\"', '"').replaceAll("\\'", "'");
+    assert.deepEqual(parameters, [`VoucherTypes="${expected}"`]);
+    return parameters[0].slice('VoucherTypes="'.length, -1);
 }
 
-test('deployment defaults unset VOUCHER_TYPES to an empty JSON array', () => {
-    assert.deepEqual(JSON.parse(voucherParameter(deployOverrides(undefined), '[]')), []);
+test('deployment defaults unset or blank VOUCHER_TYPES to an empty string', () => {
+    for (const value of [undefined, '', ' \n\t']) {
+        assert.deepEqual(parseVoucherTypes(voucherParameter(deployOverrides(value), '')), []);
+    }
 });
 
-for (const [description, name, encodedName] of [
-    ['plain text', 'MINI voucher', 'MINI voucher'],
-    ['double quotes', 'Say "hi"', String.raw`Say \u0022hi\u0022`],
-    ['backslashes', String.raw`C:\vouchers\ new\\end`, String.raw`C:\u005cvouchers\u005c new\u005c\u005cend`],
-    ['apostrophes', "O'Brien", String.raw`O\u0027Brien`],
-    ['equal signs and legacy SAM syntax', 'a=b ParameterKey=Other,ParameterValue=oops',
-        String.raw`a\u003db ParameterKey\u003dOther,ParameterValue\u003doops`],
-    ['mixed punctuation and whitespace', 'München "O\'Brien" \\ =\n\t',
-        String.raw`München \u0022O\u0027Brien\u0022 \u005c \u003d\n\t`]
-]) {
-    test(`deployment preserves voucher JSON containing ${description} through SAM unquoting`, () => {
-        const types = [{name, minutes: 20, validityDays: 30}];
-        const overrides = deployOverrides(JSON.stringify(types, null, 2));
-        const encodedJson = `[{"name":"${encodedName}","minutes":20,"validityDays":30}]`;
-        assert.deepEqual(JSON.parse(voucherParameter(overrides, encodedJson)), types);
-    });
-}
+test('deployment passes plain-text presets through ordinary SAM parameter quoting', () => {
+    const value = 'MINI_20m_30d,BASIC_50m_30d,POWER_100m_30d';
+    assert.deepEqual(parseVoucherTypes(voucherParameter(deployOverrides(value), value)), [
+        {name: 'MINI', minutes: 20, validityDays: 30},
+        {name: 'BASIC', minutes: 50, validityDays: 30},
+        {name: 'POWER', minutes: 100, validityDays: 30}
+    ]);
+    const spaced = ' MINI_20m_30d, BASIC_50m_30d,\nPOWER_100m_30d ';
+    assert.equal(voucherParameter(deployOverrides(spaced), value), value);
+    const custom = `custom_20m-2_${Number.MAX_SAFE_INTEGER}m_1d`;
+    assert.deepEqual(parseVoucherTypes(voucherParameter(deployOverrides(custom), custom)),
+        [{name: 'custom_20m-2', minutes: Number.MAX_SAFE_INTEGER, validityDays: 1}]);
+});
 
-test('malformed VOUCHER_TYPES fails before any tool, build or cloud command', () => {
-    for (const value of ['not json', '[', '[{"name":"MINI",}]']) {
+test('invalid VOUCHER_TYPES fails before any tool, build or cloud command', () => {
+    for (const value of ['[]', '[{"name":"MINI","minutes":20,"validityDays":30}]',
+        'invalid', ',MINI_20m_30d', 'MINI_20m_30d,', 'MINI_20m_30d,,BASIC_50m_30d',
+        'MINI_20m_30d, ,BASIC_50m_30d', '_20m_30d', 'MINI_20_30d', 'MINI_20m_30',
+        'MINI_20M_30d', 'MINI_20m_30D', 'MINI_20m_30dx', 'MINI_20m_30d\ninvalid',
+        'MINI voucher_20m_30d', '"MINI"_20m_30d', "O'Brien_20m_30d", String.raw`MINI\voucher_20m_30d`,
+        'ParameterKey=Other_20m_30d', `${'x'.repeat(257)}_20m_30d`,
+        ...['0', '-1', '+1', '01', '1.5', '1e2', 'Infinity', `${Number.MAX_SAFE_INTEGER + 1}`].flatMap(value => [
+            `MINI_${value}m_30d`, `MINI_20m_${value}d`
+        ]), `MINI_20m_${Number.MAX_SAFE_INTEGER}d`
+    ]) {
         const commands: Command[] = [];
-        assert.throws(() => deployOverrides(value, commands), {name: 'SyntaxError'});
+        assert.throws(() => deployOverrides(value, commands), /VOUCHER_TYPES/, value);
+        assert.throws(() => parseVoucherTypes(value), /VOUCHER_TYPES/, value);
         assert.deepEqual(commands, [], value);
     }
 });

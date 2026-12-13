@@ -211,13 +211,14 @@ This is a string describing the opening hours in a human-readable way. This is i
 
 ### `VOUCHER_TYPES`
 
-A JSON array of advertised voucher presets, each with `name`, `minutes`, and `validityDays`.
-`minutes` and `validityDays` are positive integers;
-a validity day is exactly 24 hours starting when the voucher is redeemed.
-Leave unset or empty to advertise no presets (`[]`).
+Comma-separated voucher presets in `NAME_<minutes>m_<days>d` notation.
+Names use ASCII letters, digits, hyphens, or underscores;
+minutes and days are positive integers without leading zeros.
+Each validity day is exactly 24 hours starting when the voucher is redeemed.
+Whitespace around presets is ignored; leave unset or blank to advertise no presets (`[]`).
 
 ```dotenv
-VOUCHER_TYPES='[{"name":"MINI","minutes":20,"validityDays":30},{"name":"BASIC","minutes":50,"validityDays":30},{"name":"POWER","minutes":100,"validityDays":30}]'
+VOUCHER_TYPES=MINI_20m_30d,BASIC_50m_30d,POWER_100m_30d
 ```
 
 Only `GET /` uses these presets, returning them as `voucherTypes`.

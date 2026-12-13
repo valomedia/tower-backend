@@ -48,8 +48,13 @@ test('index advertises configured types without accessing the database', async t
     t.mock.method(DynamoDBClient.prototype, 'send', async () => {throw new Error('Unexpected database access');});
     const original = process.env.VOUCHER_TYPES;
     try {
-        for (const types of [[], [{name: 'MINI', minutes: 20, validityDays: 30}]]) {
-            process.env.VOUCHER_TYPES = JSON.stringify(types);
+        for (const types of [[], [
+            {name: 'MINI', minutes: 20, validityDays: 30},
+            {name: 'BASIC', minutes: 50, validityDays: 30},
+            {name: 'POWER', minutes: 100, validityDays: 30}
+        ]]) {
+            process.env.VOUCHER_TYPES = types.map(({name, minutes, validityDays}) =>
+                `${name}_${minutes}m_${validityDays}d`).join(',');
             const result = await call(indexHandler, {});
             assert.deepEqual(JSON.parse(result.body).voucherTypes, types);
         }

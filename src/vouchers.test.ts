@@ -24,20 +24,32 @@ import {
 
 const preset = {name: 'MINI', minutes: 20, validityDays: 30};
 
-test('voucher presets default to empty and preserve display names and terms', () => {
-    assert.deepEqual(parseVoucherTypes(undefined), []);
-    assert.deepEqual(parseVoucherTypes(''), []);
+test('voucher presets default to empty and parse names and terms in order', () => {
+    for (const value of [undefined, '', ' \n\t']) {assert.deepEqual(parseVoucherTypes(value), []);}
     const types = [preset, {name: 'BASIC', minutes: 50, validityDays: 30}, {name: 'POWER', minutes: 100, validityDays: 30}];
-    assert.deepEqual(parseVoucherTypes(JSON.stringify(types)), types);
-    const custom = {...preset, name: ' O’Brien "special" \\ edition ', minutes: 17, validityDays: 7};
-    assert.deepEqual(parseVoucherTypes(JSON.stringify([custom])), [custom]);
-    for (const value of ['null', '{}', '[null]', '[{}]', '[1]', 'invalid']) {
-        assert.throws(() => parseVoucherTypes(value));
+    assert.deepEqual(parseVoucherTypes('MINI_20m_30d,BASIC_50m_30d,POWER_100m_30d'), types);
+    assert.deepEqual(parseVoucherTypes(' MINI_20m_30d, BASIC_50m_30d,\nPOWER_100m_30d '), types);
+    assert.deepEqual(parseVoucherTypes('custom_20m-2_17m_7d'), [{name: 'custom_20m-2', minutes: 17, validityDays: 7}]);
+    assert.deepEqual(parseVoucherTypes(`${'x'.repeat(256)}_${Number.MAX_SAFE_INTEGER}m_1d`),
+        [{name: 'x'.repeat(256), minutes: Number.MAX_SAFE_INTEGER, validityDays: 1}]);
+});
+
+test('voucher presets reject malformed notation and invalid terms', () => {
+    for (const value of ['[]', JSON.stringify([preset]), 'invalid', ',MINI_20m_30d', 'MINI_20m_30d,',
+        'MINI_20m_30d,,BASIC_50m_30d', 'MINI_20m_30d, ,BASIC_50m_30d', '_20m_30d', 'MINI_20_30d',
+        'MINI_20m_30', 'MINI_20M_30d', 'MINI_20m_30D', 'MINI_20m_30dx', 'MINI_20m_30d\ninvalid',
+        'MINI voucher_20m_30d', '"MINI"_20m_30d', 'MINI=Other_20m_30d', `${'x'.repeat(257)}_20m_30d`,
+        ...['0', '-1', '+1', '01', '1.5', '1e2', 'Infinity', `${Number.MAX_SAFE_INTEGER + 1}`].flatMap(value => [
+            `MINI_${value}m_30d`, `MINI_20m_${value}d`
+        ]), `MINI_20m_${Number.MAX_SAFE_INTEGER}d`
+    ]) {
+        assert.throws(() => parseVoucherTypes(value), /VOUCHER_TYPES/, value);
     }
 });
 
 test('voucher terms reject invalid shape, empty or oversized names, and non-positive or unsafe integers', () => {
     assert.equal(isVoucherType(preset), true);
+    assert.equal(isVoucherType({...preset, name: ' O’Brien "special" \\ edition '}), true);
     for (const value of [null, [], 1, 'MINI', {},
         ...['', ' ', 'x'.repeat(257), 12].map(name => ({...preset, name})),
         ...[0, -1, 1.5, '20', null, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1].flatMap(value => [

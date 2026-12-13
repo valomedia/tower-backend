@@ -39,8 +39,8 @@ Parameters:
     Default: ""
     Type: String
   VoucherTypes:
-    Description: JSON array of advertised voucher types (name, minutes, validityDays)
-    Default: "[]"
+    Description: Comma-separated voucher presets, e.g. MINI_20m_30d,BASIC_50m_30d,POWER_100m_30d
+    Default: ""
     Type: String
   Tz:
     Description: The time zone to use for the opening hours

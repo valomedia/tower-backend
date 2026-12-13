@@ -162,10 +162,15 @@ function loadEnv() {
     extraHours = process.env.EXTRA_HOURS;
     holidays = process.env.HOLIDAYS;
     hoursDescription = process.env.HOURS_DESCRIPTION;
-    // Preserve JSON through SAM's quote unescaping and legacy ParameterKey= parser.
-    voucherTypes = JSON.stringify(JSON.parse(process.env.VOUCHER_TYPES || '[]'))
-        .replace(/\\(["\\])|(['=])/g, (_, escaped, literal) =>
-            `\\u${(escaped || literal).charCodeAt(0).toString(16).padStart(4, '0')}`);
+    voucherTypes = (process.env.VOUCHER_TYPES || '').split(',').map(entry => entry.trim()).join(',');
+    // Keep preset validation aligned with parseVoucherTypes in src/vouchers.ts.
+    if (voucherTypes && !voucherTypes.split(',').every(entry => {
+        const match = /^([A-Za-z0-9_-]{1,256})_([1-9]\d*)m_([1-9]\d*)d$/.exec(entry);
+        return match && Number.isSafeInteger(Number(match[2])) && Number.isSafeInteger(Number(match[3]))
+            && Date.now() + (Number(match[3]) + 730) * 86_400_000 < Date.UTC(10000, 0, 1);
+    })) {
+        throw new Error('VOUCHER_TYPES must contain comma-separated NAME_<minutes>m_<days>d presets');
+    }
     tz = process.env.TZ;
     mailFromAddress = process.env.MAIL_FROM_ADDRESS;
     mailDomain = mailFromAddress
@@ -228,7 +233,6 @@ console.log('\nDeploying serverless application');
 console.log(`Deploying to stage ${stage} of stack ${stack}`);
 console.log(`Using auth url ${authUrl}, ACS endpoint ${communicationServicesEndpoint}`);
 // Quote values so SAM accepts empty values and whitespace.
-// VoucherTypes uses single quotes around JSON with escaped string content.
 let parameterOverrides = [
     ['StageName', stage],
     ['AuthUrl', authUrl],
@@ -244,9 +248,7 @@ let parameterOverrides = [
     ['MailFromAddress', mailFromAddress],
     ['MailDomain', mailDomain],
     ['SourceUrl', sourceUrl]
-].map(([key, value]) => key === 'VoucherTypes'
-    ? `${key}='${value}'`
-    : `${key}="${value || ''}"`);
+].map(([key, value]) => `${key}="${value || ''}"`);
 spawnOrFail(
     'sam',
     [

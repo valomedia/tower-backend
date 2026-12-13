@@ -46,7 +46,12 @@ describe('local development stack', {concurrency: false}, () => {
             assert.equal(body.message, 'Success');
             assert.match(body.apiVersion, /^\d+\.\d+$/);
             assert.equal(body.sourceUrl, 'https://github.com/valomedia/tower-backend');
-            assert.deepEqual(body.voucherTypes, JSON.parse(process.env.VOUCHER_TYPES || '[]'));
+            const presets = process.env.VOUCHER_TYPES?.trim();
+            assert.deepEqual(body.voucherTypes, presets ? presets.split(',').map(entry => {
+                const match = /^(.+)_(\d+)m_(\d+)d$/.exec(entry.trim());
+                assert.ok(match, 'VOUCHER_TYPES must use NAME_<minutes>m_<days>d notation');
+                return {name: match[1], minutes: Number(match[2]), validityDays: Number(match[3])};
+            }) : []);
             assert.match(body.openingHours.time, /^\d{2}:\d{2}$/);
             assert.ok(['open', 'closed'].includes(body.openingHours.status));
             assert.equal(typeof body.openingHours.schedule, 'object');
