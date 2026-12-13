@@ -345,8 +345,7 @@ Example response:
 ### `POST /createVouchers`
 
 Requires assistant HTTP Basic authentication.
-Creates an atomic batch of vouchers with the supplied terms, regardless of `VOUCHER_TYPES`.
-The name is stored verbatim for display and has no other meaning.
+Creates vouchers with the supplied terms; advertised presets do not restrict them.
 
 Request example:
 
@@ -354,8 +353,8 @@ Request example:
 {"quantity": 2, "name": "Custom voucher", "minutes": 17, "validityDays": 7}
 ```
 
-- `quantity`: integer from 1 through 100 (the DynamoDB transaction limit).
-- `name`: a nonblank string of at most 256 characters.
+- `quantity`: integer from 1 through 100.
+- `name`: display label, a nonblank string of at most 256 characters.
 - `minutes`: positive safe integer.
 - `validityDays`: positive integer of fixed 24-hour days after redemption.
   The validity end must remain before year 10000 even if redeemed at the end of the 730-day window.
@@ -371,16 +370,13 @@ Response example (`200 OK`):
 
 Codes contain only `A–Z` excluding `I` and `O`, and `2–9`, in `XXXX-XXXX` format.
 `expiresOn` is the shared UTC redemption deadline, 730 days after creation.
-No validity end or redeeming username is stored until redemption.
 Invalid input returns `400`; missing or invalid assistant credentials return `401`.
-A successful response contains the whole batch; collisions never overwrite existing vouchers.
 A new HTTP request creates a new batch, so do not blindly retry after an ambiguous network failure.
 
 ### `POST /redeemVoucher`
 
-Redeems a voucher for the caller identified by `userId`.
-Like other caller endpoints, this uses a device UUID rather than account authentication.
-Treat caller UUIDs and voucher codes as sensitive bearer-like values.
+Redeems a voucher once for a caller's device UUID (`userId`); no assistant authentication is required.
+Keep caller UUIDs and voucher codes private.
 
 Request example:
 
@@ -395,17 +391,12 @@ Response example (`200 OK`):
 ```
 
 Supply the complete uppercase code, including its hyphen.
-`validUntil` is a UTC timestamp calculated from redemption time plus the stored `validityDays`.
-Redemption atomically stores `user_<lowercase UUID>`, sets `ValidUntil`, and resets the TTL to that time.
-Only one request can succeed, including simultaneous requests or retries by the same caller.
+`validUntil` is the UTC expiry, `validityDays` after redemption.
+A redeemed code cannot be reused, even by the same caller.
 Invalid UUIDs or malformed codes return `400`.
 Unknown, expired, and already redeemed codes all return `404` with `{"message":"Redeemable voucher not found"}`.
-Expired vouchers cannot be redeemed even if DynamoDB has not yet deleted them.
 
-Voucher records have creation-time indexes partitioned by minutes and validity days,
-and a validity-end index partitioned by redeeming username.
-TTL deletion is asynchronous; the table is retained on stack deletion or replacement.
-These endpoints store voucher entitlements only and do not change call-minute accounting.
+Vouchers do not currently change call-minute accounting.
 
 ### `POST /registerUser`
 
