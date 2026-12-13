@@ -393,6 +393,7 @@ Response example (`200 OK`):
 Supply the complete uppercase code, including its hyphen.
 `validUntil` is the UTC expiry, `validityDays` after redemption.
 A redeemed code cannot be reused, even by the same caller.
+If redemption succeeds but its HTTP response is lost, a retry returns `404`, not the original result.
 Invalid UUIDs or malformed codes return `400`.
 Unknown, expired, and already redeemed codes all return `404` with `{"message":"Redeemable voucher not found"}`.
 

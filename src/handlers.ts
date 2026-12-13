@@ -227,7 +227,11 @@ export const {
      * Redeem an unexpired voucher once for the caller identified by a UUID.
      *
      * A conditional update atomically stores the username and validity end and resets the TTL.
-     * An invocation token allows SDK retries after a lost response, but not a second HTTP redemption.
+     * Each update gets a random RedemptionAttempt ID.
+     * If DynamoDB saves the update but its response is lost, the AWS SDK can resend that same update.
+     * The condition accepts the same attempt ID again, keeping the original username, validity end and TTL.
+     * This only permits SDK retries within this handler invocation:
+     * a separate HTTP request cannot reuse the ID and returns 404 for an already redeemed voucher.
      * Returns the voucher terms and validUntil, 400 for invalid input,
      * or 404 for unknown, expired or already redeemed codes, including concurrent attempts.
      */
