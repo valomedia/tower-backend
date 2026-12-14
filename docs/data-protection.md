@@ -23,6 +23,7 @@ If ACS diagnostic logging is enabled, Azure's default retention is 30 days unles
 | Lambda | Tower backend handlers. | Same AWS region as the stack, default `eu-central-1`. | Caller UUIDs, ACS user IDs/tokens, assistance queue records, call records, S3 signed URL keys, username rows. |
 | DynamoDB `AssistanceRequests` | Queue of callers waiting for assistance. | Same AWS region as the stack, default `eu-central-1`. | Caller username derived from UUID and request timestamp. |
 | DynamoDB `CallRecords` | Operational call log. | Same AWS region as the stack, default `eu-central-1`. | Caller username, assistant username, meeting UUID, start/accept/end timestamps, billable flag. |
+| DynamoDB `Vouchers` | Voucher issuance and one-time redemption. | Same AWS region as the stack, default `eu-central-1`. | Voucher code, display name, minutes, creation timestamp, validity duration, expiry, and redeeming caller username. |
 | DynamoDB `CommunicationUserIds` | Mapping from Tower usernames to ACS identities. | Same AWS region as the stack, default `eu-central-1`. | Caller or assistant username and ACS communication user ID. |
 | DynamoDB `UserProfiles` | Backend user/profile table. | Same AWS region as the stack, default `eu-central-1`. | Username rows for created caller/assistant identities. The backend code still defines richer profile fields, but the current apps do not use them. |
 | S3 runtime upload bucket | Temporary photo exchange between caller app and staff app. | Same AWS region as the stack, default `eu-central-1`. | JPEG photos requested by assistants during calls. |
@@ -46,6 +47,7 @@ flowchart LR
     lambda[Lambda handlers\nAWS eu-central-1 by default]
     queue[(DynamoDB AssistanceRequests\nAWS eu-central-1 by default)]
     calls[(DynamoDB CallRecords\nAWS eu-central-1 by default)]
+    vouchers[(DynamoDB Vouchers\nAWS eu-central-1 by default)]
     acsids[(DynamoDB CommunicationUserIds\nAWS eu-central-1 by default)]
     profiles[(DynamoDB UserProfiles\nusername rows\nAWS eu-central-1 by default)]
     s3[(S3 runtime upload bucket\nAWS eu-central-1 by default)]
@@ -64,6 +66,7 @@ flowchart LR
     lambda -->|HEAD Basic Auth check| auth
     lambda -->|queue caller username + timestamp| queue
     lambda -->|call log: caller, assistant, timestamps, billable| calls
+    lambda -->|voucher terms, code, caller username and expiry| vouchers
     lambda -->|Tower username <-> ACS user ID| acsids
     lambda -->|username rows| profiles
     lambda -->|unused profile e-mail path| ses
@@ -129,6 +132,18 @@ and administrative access controls must be covered in the deployment-specific da
    the backend records the end timestamp and billable flag.
    The current `tower-staff` app does not call this endpoint in its normal answered-call flow,
    so answered call records usually do not receive an end timestamp unless another integration calls it.
+
+### Vouchers
+
+Authenticated assistants can create vouchers with a display name, minute amount, and validity duration.
+`POST /createVouchers` stores these terms and the creation timestamp,
+and returns the generated codes and a redemption deadline 730 days after creation.
+`POST /redeemVoucher` accepts a code and caller UUID without assistant authentication.
+It stores the derived caller username and a validity end calculated from redemption time,
+and resets the record's TTL to that validity end.
+The conditional update allows only one redemption.
+Caller identity follows the existing UUID-based model, not authenticated account ownership.
+Treat voucher codes as bearer-like values and avoid recording them in request or response logs.
 
 ### Real-time call content
 
@@ -226,7 +241,8 @@ Those URL parameters are sent to the website/booking tool and may also be visibl
 
 These endpoints do not require assistant authentication:
 
-- `GET /` returns status, API version, and opening hours.
+- `GET /` returns status, API version, opening hours, and configured voucher presets.
+- `POST /redeemVoucher` assigns an unexpired, unredeemed voucher to the supplied caller UUID.
 - `POST /registerUser` creates a UUID-backed Tower/ACS identity and a `UserProfiles` username row.
 - `POST /requestAssistance` creates or refreshes the Tower/ACS identity, returns an ACS token, and queues the caller.
 - `POST /awaitAssistance` keeps the assistance request alive.
@@ -239,6 +255,7 @@ Because caller UUIDs are bearer-like identifiers, apps and administrators should
 
 These endpoints are protected by Basic Auth through the API Gateway Lambda authorizer:
 
+- `POST /createVouchers` creates vouchers with assistant-supplied terms.
 - `GET /assistanceToken` returns an ACS token for the authenticated assistant.
 - `GET /offerAssistance` returns the oldest queued assistance request, if any.
 - `POST /beginAssistance` accepts a queued request and creates a call record.
@@ -274,6 +291,7 @@ Policy retention periods that are not implemented in code must be set by the dep
 | Abandoned call record | DynamoDB `CallRecords`. | No automatic deletion. The table has `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`, so records remain until manually deleted or a deployment adds a retention mechanism. |
 | Answered call record | DynamoDB `CallRecords`. | No automatic deletion. Same retained table behavior as abandoned call records. The backend can store an end timestamp through `POST /endAssistance`, but the current `tower-staff` app does not call that endpoint in the normal flow. |
 | Tower UUID / username records and related call logs | DynamoDB `CommunicationUserIds`, `UserProfiles`, and `CallRecords`. | No automatic deletion. All three tables are retained on stack deletion/replacement. If a caller wants the logging identifier removed, an administrator must delete matching rows from `CommunicationUserIds` and `UserProfiles` and delete or anonymize `CallRecords` rows where `Caller` equals `user_<uuid>`. |
+| Voucher records | DynamoDB `Vouchers`. | TTL is initially 730 days after creation and is reset to the end of validity on redemption. Actual TTL deletion is asynchronous. The table is retained on stack deletion/replacement. For caller erasure, delete matching records where `Username` equals `user_<uuid>`. |
 | ACS communication identity | Azure Communication Services. | ACS tokens expire, but Tower does not implement automatic ACS identity deletion or token revocation. Deletion requests require a deployment/admin procedure in Azure in addition to DynamoDB cleanup. |
 | Caller account | Not implemented. | There are currently no real caller accounts and therefore no automated account deletion flow. Account work is in flight and not part of this architecture yet. |
 | Local caller profile data | UserDefaults on iOS; AndroidX DataStore on Android. | First name and e-mail are stored locally; additional profile values may also be stored. Retained until the user edits/removes values, resets app data, deletes the app, or device/cloud backup retention removes it. Android backup may preserve it according to device/account backup behavior. |
@@ -302,6 +320,7 @@ The controller and data protection advisor must turn it into deployment-specific
 | Assistant identity | Basic Auth username, assistant ACS user ID. | Authenticate assistants, issue ACS tokens, attribute call records. | Assistant; authentication server. | AWS (API Gateway, Lambda, DynamoDB); Azure Communication Services; authentication server. | Deployment-specific authentication server; DynamoDB in AWS region default `eu-central-1`; ACS identity in configured ACS geography. |
 | Authentication secret | Basic Auth password. | Verify assistant access. | Assistant. | Authentication server; AWS (API Gateway, Lambda); AWS-managed CloudFront edge locations when the API uses the default edge-optimized endpoint. | Deployment-specific authentication server only; Tower does not store the password. |
 | Call queue metadata | Caller username, request timestamp, queue position. | Match callers with assistants. | Caller app; backend. | AWS (API Gateway, Lambda, DynamoDB); `tower-staff`. | DynamoDB in AWS region default `eu-central-1` until queue deletion/TTL expiry. |
+| Voucher metadata | Code, display name, minutes, creation time, validity duration, validity end, redeeming caller username. | Issue and redeem minute entitlements once. | Assistant; caller app; backend. | AWS (API Gateway, Lambda, DynamoDB); assistant receiving issued codes; caller receiving redemption terms. | DynamoDB in AWS region default `eu-central-1` until TTL deletion. |
 | Call log metadata | Caller username, assistant username, meeting UUID, start/accept/end timestamps, billable flag. | Operational records and billing/usage accounting. | Backend; `tower-staff`. | AWS (API Gateway, Lambda, DynamoDB); administrators. | DynamoDB in AWS region default `eu-central-1`; retained table unless manually deleted. |
 | Audio and video | Microphone audio, live camera stream, assistant audio/video. | Real-time assistance call. | Caller app; `tower-staff`. | Azure Communication Services; caller app; `tower-staff`. | Not stored by Tower backend or by the real-time ACS transport documented here. |
 | Data-channel control messages | Photo/location/camera/torch/hold/resume/video toggle events and errors. | Operate the assistance session. | Caller app; `tower-staff`. | Azure Communication Services; caller app; `tower-staff`. | Not stored by Tower backend or by the real-time ACS transport documented here. The staff browser console can hold local diagnostic entries until the assistant closes the browser or clears devtools. |
@@ -338,4 +357,4 @@ For each Tower deployment, fill in or verify:
 6. Appointment booking website/tool, provider, log retention, and URL query parameter handling.
 7. Google Maps project/API key owner and applicable Maps terms.
 8. Brevo account/list/form owner, opt-in process, and deletion process.
-9. Administrator group and local operational procedure for manual deletion of caller UUID mappings, `UserProfiles` rows, ACS identities, and `CallRecords` rows that reference the caller username.
+9. Administrator group and local operational procedure for manual deletion of caller UUID mappings, `UserProfiles` rows, ACS identities, and `CallRecords` and `Vouchers` rows that reference the caller username.

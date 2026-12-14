@@ -47,6 +47,7 @@ let
     extraHours,
     holidays,
     hoursDescription,
+    voucherTypes,
     tz,
     mailFromAddress,
     mailDomain,
@@ -161,6 +162,7 @@ function loadEnv() {
     extraHours = process.env.EXTRA_HOURS;
     holidays = process.env.HOLIDAYS;
     hoursDescription = process.env.HOURS_DESCRIPTION;
+    voucherTypes = process.env.VOUCHER_TYPES;
     tz = process.env.TZ;
     mailFromAddress = process.env.MAIL_FROM_ADDRESS;
     mailDomain = mailFromAddress
@@ -222,8 +224,7 @@ spawnOrFail(
 console.log('\nDeploying serverless application');
 console.log(`Deploying to stage ${stage} of stack ${stack}`);
 console.log(`Using auth url ${authUrl}, ACS endpoint ${communicationServicesEndpoint}`);
-// Each entry is wrapped as Key="Value" so SAM accepts empty values and any whitespace in the value. SAM strips a
-// matching outer pair of quotes before parsing the Key=Value pair.
+// Quote values so SAM accepts empty values and whitespace.
 let parameterOverrides = [
     ['StageName', stage],
     ['AuthUrl', authUrl],
@@ -234,6 +235,7 @@ let parameterOverrides = [
     ['ExtraHours', extraHours],
     ['Holidays', holidays],
     ['HoursDescription', hoursDescription],
+    ['VoucherTypes', voucherTypes],
     ['Tz', tz],
     ['MailFromAddress', mailFromAddress],
     ['MailDomain', mailDomain],
