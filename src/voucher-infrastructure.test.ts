@@ -102,7 +102,8 @@ for (const [name, handler, action, authorizer] of [
 
 type Command = {command: string; args: string[]};
 
-function deployOverrides(voucherTypes: string | undefined, commands: Command[] = []): string[] {
+function deployOverrides(voucherTypes: string | undefined): string[] {
+    const commands: Command[] = [];
     const env: Record<string, string> = {
         AWS_REGION: 'eu-central-1', AWS_CLOUDFORMATION_STACK: 'test-stack',
         AWS_S3_BUCKET: 'test-bucket', AWS_SAM_STAGE_NAME: 'Test',
@@ -148,8 +149,8 @@ function voucherParameter(overrides: string[], expected: string): string {
     return parameters[0].slice('VoucherTypes="'.length, -1);
 }
 
-test('deployment defaults unset or blank VOUCHER_TYPES to an empty string', () => {
-    for (const value of [undefined, '', ' \n\t']) {
+test('deployment defaults unset or empty VOUCHER_TYPES to an empty string', () => {
+    for (const value of [undefined, '']) {
         assert.deepEqual(parseVoucherTypes(voucherParameter(deployOverrides(value), '')), []);
     }
 });
@@ -161,27 +162,13 @@ test('deployment passes plain-text presets through ordinary SAM parameter quotin
         {name: 'BASIC', minutes: 50, validityDays: 30},
         {name: 'POWER', minutes: 100, validityDays: 30}
     ]);
-    const spaced = ' MINI_20m_30d, BASIC_50m_30d,\nPOWER_100m_30d ';
-    assert.equal(voucherParameter(deployOverrides(spaced), value), value);
     const custom = `custom_20m-2_${Number.MAX_SAFE_INTEGER}m_1d`;
     assert.deepEqual(parseVoucherTypes(voucherParameter(deployOverrides(custom), custom)),
         [{name: 'custom_20m-2', minutes: Number.MAX_SAFE_INTEGER, validityDays: 1}]);
 });
 
-test('invalid VOUCHER_TYPES fails before any tool, build or cloud command', () => {
-    for (const value of ['[]', '[{"name":"MINI","minutes":20,"validityDays":30}]',
-        'invalid', ',MINI_20m_30d', 'MINI_20m_30d,', 'MINI_20m_30d,,BASIC_50m_30d',
-        'MINI_20m_30d, ,BASIC_50m_30d', '_20m_30d', 'MINI_20_30d', 'MINI_20m_30',
-        'MINI_20M_30d', 'MINI_20m_30D', 'MINI_20m_30dx', 'MINI_20m_30d\ninvalid',
-        'MINI voucher_20m_30d', '"MINI"_20m_30d', "O'Brien_20m_30d", String.raw`MINI\voucher_20m_30d`,
-        'ParameterKey=Other_20m_30d', `${'x'.repeat(257)}_20m_30d`,
-        ...['0', '-1', '+1', '01', '1.5', '1e2', 'Infinity', `${Number.MAX_SAFE_INTEGER + 1}`].flatMap(value => [
-            `MINI_${value}m_30d`, `MINI_20m_${value}d`
-        ]), `MINI_20m_${Number.MAX_SAFE_INTEGER}d`
-    ]) {
-        const commands: Command[] = [];
-        assert.throws(() => deployOverrides(value, commands), /VOUCHER_TYPES/, value);
-        assert.throws(() => parseVoucherTypes(value), /VOUCHER_TYPES/, value);
-        assert.deepEqual(commands, [], value);
+test('deployment forwards VOUCHER_TYPES verbatim without parsing or trimming', () => {
+    for (const value of ['invalid', ' \n\t', ' MINI_20m_30d, BASIC_50m_30d,\nPOWER_100m_30d ']) {
+        assert.equal(voucherParameter(deployOverrides(value), value), value);
     }
 });

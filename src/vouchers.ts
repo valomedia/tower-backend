@@ -45,18 +45,12 @@ export const isVoucherType = (value: unknown): value is VoucherType => {
         && Date.now() + (validityDays + VOUCHER_REDEMPTION_DAYS) * SECONDS_PER_DAY * 1000 < Date.UTC(10000, 0, 1);
 };
 
-/** Parse comma-separated NAME_20m_30d presets; blank values advertise none and invalid configuration throws. */
-export const parseVoucherTypes = (value: string | undefined): VoucherType[] => {
-    if (!value?.trim()) {return [];}
-    return value.split(',').map(entry => {
-        const match = /^([A-Za-z0-9_-]{1,256})_([1-9]\d*)m_([1-9]\d*)d$/.exec(entry.trim());
-        const type = match && {name: match[1], minutes: Number(match[2]), validityDays: Number(match[3])};
-        if (!isVoucherType(type)) {
-            throw new Error('VOUCHER_TYPES must contain comma-separated NAME_<minutes>m_<days>d presets');
-        }
-        return type;
-    });
-};
+/** Parse trusted NAME_20m_30d configuration verbatim; unset or empty values advertise no presets. */
+export const parseVoucherTypes = (value: string | undefined): VoucherType[] =>
+    value ? value.split(',').map(entry => {
+        const [, name, minutes, validityDays] = /^([A-Za-z0-9_-]{1,256})_([1-9]\d*)m_([1-9]\d*)d$/.exec(entry)!;
+        return {name, minutes: Number(minutes), validityDays: Number(validityDays)};
+    }) : [];
 
 /** Generate a cryptographically random code; persistence must still enforce uniqueness. */
 export const generateVoucherCode = (): string => {

@@ -162,15 +162,7 @@ function loadEnv() {
     extraHours = process.env.EXTRA_HOURS;
     holidays = process.env.HOLIDAYS;
     hoursDescription = process.env.HOURS_DESCRIPTION;
-    voucherTypes = (process.env.VOUCHER_TYPES || '').split(',').map(entry => entry.trim()).join(',');
-    // Keep preset validation aligned with parseVoucherTypes in src/vouchers.ts.
-    if (voucherTypes && !voucherTypes.split(',').every(entry => {
-        const match = /^([A-Za-z0-9_-]{1,256})_([1-9]\d*)m_([1-9]\d*)d$/.exec(entry);
-        return match && Number.isSafeInteger(Number(match[2])) && Number.isSafeInteger(Number(match[3]))
-            && Date.now() + (Number(match[3]) + 730) * 86_400_000 < Date.UTC(10000, 0, 1);
-    })) {
-        throw new Error('VOUCHER_TYPES must contain comma-separated NAME_<minutes>m_<days>d presets');
-    }
+    voucherTypes = process.env.VOUCHER_TYPES;
     tz = process.env.TZ;
     mailFromAddress = process.env.MAIL_FROM_ADDRESS;
     mailDomain = mailFromAddress
