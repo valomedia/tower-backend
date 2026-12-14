@@ -69,6 +69,7 @@ export const {
     const communicationUserIdsTableName = process.env.COMMUNICATION_USER_IDS_TABLE_NAME!;
     const userProfilesTableName = process.env.USER_PROFILES_TABLE_NAME!;
     const vouchersTableName = process.env.VOUCHERS_TABLE_NAME!;
+    const voucherTypes = parseVoucherTypes(process.env.VOUCHER_TYPES);
     const hours = process.env.HOURS
         ? process.env.HOURS.split(":").map(intervals => intervals
             .split(",")
@@ -148,7 +149,7 @@ export const {
                 message: 'Success',
                 apiVersion: API_VERSION,
                 sourceUrl,
-                voucherTypes: parseVoucherTypes(process.env.VOUCHER_TYPES),
+                voucherTypes,
                 openingHours: {
                     time: ('' + now.getHours()).padStart(2, '0') + ':' + ('' + now.getMinutes()).padStart(2, '0'),
                     status: (!hours || openingHours[0].some(([start, end]) => start < now && now < end))

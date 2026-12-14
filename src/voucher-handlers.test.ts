@@ -23,6 +23,7 @@ import * as vouchers from './vouchers';
 
 Object.assign(process.env, {
     AWS_REGION: 'eu-central-1', VOUCHERS_TABLE_NAME: 'Vouchers',
+    VOUCHER_TYPES: 'MINI_20m_30d,BASIC_50m_30d,POWER_100m_30d',
     COMMUNICATION_SERVICES_ENDPOINT: 'https://example.communication.azure.com',
     COMMUNICATION_SERVICES_ACCESSKEY: 'unused-test-key',
     EXTRA_HOURS: '', HOLIDAYS: '', HOURS_DESCRIPTION: ''
@@ -43,23 +44,24 @@ const collision = () => Object.assign(new Error('collision'), {
     name: 'TransactionCanceledException', CancellationReasons: [{Code: 'ConditionalCheckFailed'}, {Code: 'None'}]
 });
 
-test('index advertises configured types without accessing the database', async t => {
+test('index advertises presets parsed at handler load without reparsing or accessing the database', async t => {
     const {indexHandler} = await handlers;
     t.mock.method(DynamoDBClient.prototype, 'send', async () => {throw new Error('Unexpected database access');});
+    const parse = t.mock.method(vouchers, 'parseVoucherTypes');
+    const types = [
+        {name: 'MINI', minutes: 20, validityDays: 30},
+        {name: 'BASIC', minutes: 50, validityDays: 30},
+        {name: 'POWER', minutes: 100, validityDays: 30}
+    ];
     const original = process.env.VOUCHER_TYPES;
     try {
-        for (const types of [[], [
-            {name: 'MINI', minutes: 20, validityDays: 30},
-            {name: 'BASIC', minutes: 50, validityDays: 30},
-            {name: 'POWER', minutes: 100, validityDays: 30}
-        ]]) {
-            process.env.VOUCHER_TYPES = types.map(({name, minutes, validityDays}) =>
-                `${name}_${minutes}m_${validityDays}d`).join(',');
+        for (const value of [original, 'CUSTOM_17m_7d', '', undefined]) {
+            if (value === undefined) {delete process.env.VOUCHER_TYPES;}
+            else {process.env.VOUCHER_TYPES = value;}
             const result = await call(indexHandler, {});
             assert.deepEqual(JSON.parse(result.body).voucherTypes, types);
         }
-        delete process.env.VOUCHER_TYPES;
-        assert.deepEqual(JSON.parse((await call(indexHandler, {})).body).voucherTypes, []);
+        assert.equal(parse.mock.callCount(), 0);
     } finally {
         if (original === undefined) {delete process.env.VOUCHER_TYPES;}
         else {process.env.VOUCHER_TYPES = original;}
