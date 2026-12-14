@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   ci:
-    uses: valomedia/github-workflows/.github/workflows/node-npm-ci.yml@dced356558fff409addc69828448854793927b4f # v1.3.0
+    uses: valomedia/github-workflows/.github/workflows/node-npm-ci.yml@c36054bc7803d573e69f4b97ba53d25ef4f66970 # v2.0.0
     with:
       integration-install-command: |
         pipx install --force 'aws-sam-cli==1.171.0'
