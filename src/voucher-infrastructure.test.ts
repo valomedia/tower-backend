@@ -167,6 +167,13 @@ test('deployment passes plain-text presets through ordinary SAM parameter quotin
         [{name: 'custom_20m-2', minutes: Number.MAX_SAFE_INTEGER, validityDays: 1}]);
 });
 
+test('deployment forwards broader preset names without changing their terms', () => {
+    const types = [' MINI voucher ', 'Grüße 日本 🎟', 'MINI=Other', 'ParameterKey=Other', String.raw`MINI\voucher`]
+        .map(name => ({name, minutes: 17, validityDays: 7}));
+    const value = types.map(({name, minutes, validityDays}) => `${name}_${minutes}m_${validityDays}d`).join(',');
+    assert.deepEqual(parseVoucherTypes(voucherParameter(deployOverrides(value), value)), types);
+});
+
 test('deployment forwards VOUCHER_TYPES verbatim without parsing or trimming', () => {
     for (const value of ['invalid', ' \n\t', ' MINI_20m_30d, BASIC_50m_30d,\nPOWER_100m_30d ']) {
         assert.equal(voucherParameter(deployOverrides(value), value), value);

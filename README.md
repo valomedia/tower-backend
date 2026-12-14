@@ -212,7 +212,7 @@ This is a string describing the opening hours in a human-readable way. This is i
 ### `VOUCHER_TYPES`
 
 Comma-separated voucher presets in `NAME_<minutes>m_<days>d` notation.
-Names use ASCII letters, digits, hyphens, or underscores;
+Names may contain any character except double quotes (`"`), single quotes (`'`), and commas (`,`);
 minutes and days are positive integers without leading zeros.
 Each validity day is exactly 24 hours starting when the voucher is redeemed.
 Configuration is trusted and parsed once when the handlers load, without trimming.

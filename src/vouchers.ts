@@ -48,7 +48,7 @@ export const isVoucherType = (value: unknown): value is VoucherType => {
 /** Parse trusted NAME_20m_30d configuration verbatim; unset or empty values advertise no presets. */
 export const parseVoucherTypes = (value: string | undefined): VoucherType[] =>
     value ? value.split(',').map(entry => {
-        const [, name, minutes, validityDays] = /^([A-Za-z0-9_-]{1,256})_([1-9]\d*)m_([1-9]\d*)d$/.exec(entry)!;
+        const [, name, minutes, validityDays] = /^([^"',]+)_([1-9]\d*)m_([1-9]\d*)d$/.exec(entry)!;
         return {name, minutes: Number(minutes), validityDays: Number(validityDays)};
     }) : [];
 

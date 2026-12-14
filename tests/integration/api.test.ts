@@ -48,7 +48,7 @@ describe('local development stack', {concurrency: false}, () => {
             assert.equal(body.sourceUrl, 'https://github.com/valomedia/tower-backend');
             const presets = process.env.VOUCHER_TYPES;
             assert.deepEqual(body.voucherTypes, presets ? presets.split(',').map(entry => {
-                const match = /^(.+)_(\d+)m_(\d+)d$/.exec(entry);
+                const match = /^([^"',]+)_(\d+)m_(\d+)d$/.exec(entry);
                 assert.ok(match, 'VOUCHER_TYPES must use NAME_<minutes>m_<days>d notation');
                 return {name: match[1], minutes: Number(match[2]), validityDays: Number(match[3])};
             }) : []);

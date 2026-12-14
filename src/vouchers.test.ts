@@ -33,6 +33,16 @@ test('voucher presets default to empty and parse names and terms in order', () =
         [{name: 'x'.repeat(256), minutes: Number.MAX_SAFE_INTEGER, validityDays: 1}]);
 });
 
+test('voucher preset names preserve whitespace, Unicode and punctuation except quotes and commas', () => {
+    const names = [' MINI voucher ', 'Grüße 日本 🎟', 'MINI=Other', 'ParameterKey=Other', 'custom_20m_30d',
+        String.raw`MINI\voucher`, ' tab\tand\nnewline ', 'x'.repeat(257)];
+    assert.deepEqual(parseVoucherTypes(names.map(name => `${name}_20m_30d`).join(',')),
+        names.map(name => ({...preset, name})));
+    for (const name of ['"MINI"', "O'Brien", 'MINI, voucher']) {
+        assert.throws(() => parseVoucherTypes(`${name}_20m_30d`), TypeError);
+    }
+});
+
 test('voucher presets trust configured terms without applying voucher request validation', () => {
     assert.deepEqual(parseVoucherTypes(`MINI_20m_${Number.MAX_SAFE_INTEGER}d`),
         [{...preset, validityDays: Number.MAX_SAFE_INTEGER}]);

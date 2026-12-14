@@ -23,7 +23,7 @@ import * as vouchers from './vouchers';
 
 Object.assign(process.env, {
     AWS_REGION: 'eu-central-1', VOUCHERS_TABLE_NAME: 'Vouchers',
-    VOUCHER_TYPES: 'MINI_20m_30d,BASIC_50m_30d,POWER_100m_30d',
+    VOUCHER_TYPES: ' MINI voucher _20m_30d,Grüße 日本 🎟_50m_30d,POWER=custom_100m_30d',
     COMMUNICATION_SERVICES_ENDPOINT: 'https://example.communication.azure.com',
     COMMUNICATION_SERVICES_ACCESSKEY: 'unused-test-key',
     EXTRA_HOURS: '', HOLIDAYS: '', HOURS_DESCRIPTION: ''
@@ -49,9 +49,9 @@ test('index advertises presets parsed at handler load without reparsing or acces
     t.mock.method(DynamoDBClient.prototype, 'send', async () => {throw new Error('Unexpected database access');});
     const parse = t.mock.method(vouchers, 'parseVoucherTypes');
     const types = [
-        {name: 'MINI', minutes: 20, validityDays: 30},
-        {name: 'BASIC', minutes: 50, validityDays: 30},
-        {name: 'POWER', minutes: 100, validityDays: 30}
+        {name: ' MINI voucher ', minutes: 20, validityDays: 30},
+        {name: 'Grüße 日本 🎟', minutes: 50, validityDays: 30},
+        {name: 'POWER=custom', minutes: 100, validityDays: 30}
     ];
     const original = process.env.VOUCHER_TYPES;
     try {
