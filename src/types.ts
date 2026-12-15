@@ -16,11 +16,17 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/**
+ * User profiles, communication tokens, and assistance-request data shared by the handlers.
+ *
+ * @module
+ */
+
 import { CommunicationUserIdentifier } from '@azure/communication-common';
 import { CommunicationAccessToken } from '@azure/communication-identity';
 
 /**
- * Profile information for a user
+ * Profile information for a user.
  */
 export interface UserProfile {
 
@@ -88,7 +94,10 @@ export interface AssistanceRequest {
      *
      * This isn't always a fully populated user-object to save database requests.
      */
-    user: {username: string};
+    user: {
+        /** Internal username identifying the user waiting for assistance. */
+        username: string
+    };
 
     /**
      * The date and time at which the user requested the assistance.

@@ -16,6 +16,14 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/**
+ * Lambda HTTP handlers and the Basic-authentication authorizer for the Tower backend.
+ *
+ * Dependencies and environment configuration are captured when the module is loaded.
+ *
+ * @module
+ */
+
 import {
     DeleteItemCommand,
     GetItemCommand,
@@ -55,10 +63,38 @@ import {
 
 // Preserve the SAM entrypoints while keeping runtime selection out of the handlers.
 export const {
-    indexHandler, registerUserHandler, requestAssistanceHandler, awaitAssistanceHandler,
-    cancelAssistanceHandler, assistanceTokenHandler, offerAssistanceHandler, beginAssistanceHandler,
-    endAssistanceHandler, createImageUploadUrlHandler, createImageDownloadUrlHandler, authHandler,
-    getUserHandler, updateUserHandler, createVouchersHandler, redeemVoucherHandler
+    /** Return HTTP API metadata, advertised voucher presets, and the configured opening-hours schedule. */
+    indexHandler,
+    /** Register a new UUID-backed user and ACS identity from an optional HTTP profile payload. */
+    registerUserHandler,
+    /** Queue the HTTP caller's user for assistance and return an ACS join token and keepalive interval. */
+    requestAssistanceHandler,
+    /** Refresh the HTTP caller's queued assistance request and return its zero-based queue position. */
+    awaitAssistanceHandler,
+    /** Cancel the HTTP caller's queued assistance request and record its abandonment when found. */
+    cancelAssistanceHandler,
+    /** Return a twelve-hour ACS calling token for the assistant identified by the HTTP authorizer. */
+    assistanceTokenHandler,
+    /** Return the oldest unexpired assistance request over HTTP without removing it from the queue. */
+    offerAssistanceHandler,
+    /** Claim the oldest queued request for the authorized HTTP caller and return its meeting and user details. */
+    beginAssistanceHandler,
+    /** End the authorized HTTP caller's open meeting and record whether the call is billable. */
+    endAssistanceHandler,
+    /** Return a five-minute presigned JPEG upload URL, generated storage key, and expiry over HTTP. */
+    createImageUploadUrlHandler,
+    /** Return a two-hour presigned image download URL for the storage key supplied in the HTTP body. */
+    createImageDownloadUrlHandler,
+    /** Validate the request's Basic authorization token and return an API Gateway invocation policy. */
+    authHandler,
+    /** Return a stored user over HTTP to anyone supplying its userId, without additional authentication. */
+    getUserHandler,
+    /** Replace an existing user's stored profile from an HTTP payload, checking any supplied e-mail address. */
+    updateUserHandler,
+    /** Atomically create 1–100 vouchers with HTTP-supplied terms for an authenticated assistant. */
+    createVouchersHandler,
+    /** Redeem an unexpired voucher once for the HTTP-supplied userId and return its terms and validity end. */
+    redeemVoucherHandler
 } = (({
     ddb, s3, communicationIdentityClient, authenticate, sendEmailConfirmation
 }: HandlerDependencies) => {
@@ -127,7 +163,9 @@ export const {
 
     // noinspection JSUnusedGlobalSymbols
     /**
-     * Return a success response.
+     * Return API metadata, voucher presets, and the configured opening-hours schedule.
+     *
+     * @param _ Unused Lambda event; this endpoint does not inspect the request.
      */
     const indexHandler: Handler = async (_) => {
         const now = new Date();
@@ -179,6 +217,8 @@ export const {
      * The API authorizer protects this endpoint.
      * Terms are independent of advertised presets; expiration is 730 fixed days from creation.
      * Returns codes and their shared expiresOn timestamp, or 400 for invalid terms or quantity.
+     *
+     * @param event The event containing the request body with quantity, name, minutes, and validityDays.
      */
     const createVouchersHandler: Handler = async (event) => {
         const body = request(event);
@@ -235,6 +275,8 @@ export const {
      * a separate HTTP request cannot reuse the ID and returns 404 for an already redeemed voucher.
      * Returns the voucher terms and validUntil, 400 for invalid input,
      * or 404 for unknown, expired or already redeemed codes, including concurrent attempts.
+     *
+     * @param event The event containing the request body with the userId and canonical voucher code.
      */
     const redeemVoucherHandler: Handler = async (event) => {
         const body = request(event);
@@ -440,7 +482,7 @@ export const {
      * This allows for checking if there is an assistance request to be answered, so the incoming request can be shown
      * to the assistants.
      *
-     * @param _
+     * @param _ Unused Lambda event; this endpoint does not inspect the request.
      *
      * @return A 200-response with the assistance request, if any, a 200-response with an empty object otherwise.
      */
@@ -507,11 +549,11 @@ export const {
 
     // noinspection JSUnusedGlobalSymbols
     /**
-     * Create a single use file-upload url.
+     * Create a time-limited file-upload url.
      *
      * This will create a signed url with a random key, allowing the end-user app to upload an image.
      *
-     * @param _
+     * @param _ Unused Lambda event; this endpoint does not inspect the request.
      *
      * @return A 200-response with the new file key, the signed url and its expiration timestamp.
      */
@@ -533,7 +575,7 @@ export const {
 
     // noinspection JSUnusedGlobalSymbols
     /**
-     * Create a single use file-download url.
+     * Create a time-limited file-download url.
      *
      * This will create a signed url for downloading the image with a given key.
      *
