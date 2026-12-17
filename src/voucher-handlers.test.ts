@@ -38,7 +38,7 @@ const second = now / 1000;
 const day = 86_400;
 const stored = {
     Code: {S: code}, Name: {S: terms.name}, Minutes: {N: '17'}, ValidityDays: {N: '7'},
-    CreatedAt: {S: new Date(now).toISOString()}, TTL: {N: `${second + 730 * day}`}
+    CreatedAt: {S: new Date(now).toISOString()}, TTL: {N: `${second + VOUCHER_REDEMPTION_DAYS * day}`}
 };
 const call = async (handler: any, body: unknown) => handler({body: JSON.stringify(body)}, {}, () => {});
 const collision = () => Object.assign(new Error('collision'), {
