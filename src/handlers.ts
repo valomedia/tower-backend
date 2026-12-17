@@ -177,7 +177,7 @@ export const {
      * Create an atomic batch of 1–100 vouchers for an authenticated assistant.
      *
      * The API authorizer protects this endpoint.
-     * Terms are independent of advertised presets; expiration is 730 fixed days from creation.
+     * Terms are independent of advertised presets; expiration is 4 years from creation.
      * Returns codes and their shared expiresOn timestamp, or 400 for invalid terms or quantity.
      */
     const createVouchersHandler: Handler = async (event) => {

@@ -20,6 +20,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DynamoDBClient, GetItemCommand, TransactWriteItemsCommand, UpdateItemCommand} from '@aws-sdk/client-dynamodb';
 import * as vouchers from './vouchers';
+import {VOUCHER_REDEMPTION_DAYS} from "./vouchers";
 
 Object.assign(process.env, {
     AWS_REGION: 'eu-central-1', VOUCHERS_TABLE_NAME: 'Vouchers',
@@ -68,7 +69,7 @@ test('index advertises presets parsed at handler load without reparsing or acces
     }
 });
 
-test('creation stores a unique atomic batch with custom terms and 730-day expiry', async t => {
+test('creation stores a unique atomic batch with custom terms and fixed expiry', async t => {
     const {createVouchersHandler} = await handlers;
     t.mock.timers.enable({apis: ['Date'], now});
     const send = t.mock.method(DynamoDBClient.prototype, 'send', async (command: any) => {
@@ -91,7 +92,7 @@ test('creation stores a unique atomic batch with custom terms and 730-day expiry
     const body = JSON.parse(result.body);
     assert.equal(body.codes.length, 100);
     assert.equal(new Set(body.codes).size, 100);
-    assert.equal(body.expiresOn, new Date(now + 730 * day * 1000).toISOString());
+    assert.equal(body.expiresOn, new Date(now + VOUCHER_REDEMPTION_DAYS * day * 1000).toISOString());
     assert.equal(send.mock.callCount(), 1);
 });
 
@@ -196,7 +197,7 @@ test('redemption conditionally stores the username and resets TTL to the validit
 
 test('SDK retries a committed redemption after response loss without treating it as a second redemption', async t => {
     const {redeemVoucherHandler} = await handlers;
-    let item: any = {...stored, TTL: {N: `${Math.floor(Date.now() / 1000) + 730 * day}`}};
+    let item: any = {...stored, TTL: {N: `${Math.floor(Date.now() / 1000) + VOUCHER_REDEMPTION_DAYS * day}`}};
     let updates = 0;
     let firstAttempt: string | undefined;
     const client = new DynamoDBClient({
