@@ -23,10 +23,10 @@ import {
     assertToken, assertUuid, browserOrigin, client, eventually, origin,
     type User, type UserToken
 } from './http';
-import {VOUCHER_REDEMPTION_DAYS} from "../../src/vouchers";
 
 const assistant = 'integration.alice';
 const staff = {assistant};
+const VOUCHER_REDEMPTION_DAYS=1460
 
 // The assistance queue is global; keep scenarios serial and run against fresh launcher-owned storage.
 describe('local development stack', {concurrency: false}, () => {
