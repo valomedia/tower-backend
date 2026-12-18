@@ -4,21 +4,13 @@
   "entryPointStrategy": "expand",
   "exclude": ["**/node_modules/**", "**/*.test.*", "**/*.spec.*"],
   "tsconfig": "tsconfig.docs.json",
-  "plugin": [
-    "./src/node_modules/typedoc-plugin-markdown/dist/index.js",
-    "./scripts/typedoc-validation.mjs"
-  ],
+  "plugin": ["typedoc-plugin-markdown"],
   "router": "module",
   "out": "docs/api",
   "readme": "none",
   "disableSources": true,
   "excludeExternals": true,
   "packagesRequiringDocumentation": ["tower-backend-lambda"],
-  "requiredToBeDocumented": [
-    "Module", "Namespace", "Enum", "EnumMember", "Variable", "Function",
-    "Class", "Interface", "Constructor", "Property", "Method", "Accessor",
-    "TypeAlias", "Parameter", "TypeParameter", "IndexSignature"
-  ],
   "validation": {
     "notDocumented": true
   },

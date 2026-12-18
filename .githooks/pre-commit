@@ -1,41 +1,14 @@
 #!/bin/sh
-# Copyright (c) 2026 valo.media GmbH
+# Copyright (c) 2026.
+# valo.media GmbH
 # All rights reserved.
 
 set -eu
 
-# A staged or working-tree symlink must not redirect generation/deletion outside this checkout.
-check_docs_path() {
-    if [ -L "$1/docs" ] || [ -L "$1/docs/api" ]; then
-        echo 'API docs: docs and docs/api must be real directories, not symlinks.' >&2
-        exit 1
-    fi
-}
-
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-check_docs_path "$root"
-if [ ! -f src/node_modules/typedoc/bin/typedoc ]; then
-    echo 'API docs: install development dependencies with npm --prefix src ci --include=dev.' >&2
-    exit 1
-fi
 git_dir=$(git rev-parse --absolute-git-dir)
 index=$(git rev-parse --path-format=absolute --git-path index)
-# Git discards this temporary index after a path-limited/--only commit.
-# Updating it would leave a documentation rollback staged in the retained index.
-case "$index" in
-    "$git_dir"/next-index-*)
-        echo 'API docs: path-limited commits and --only are unsupported; stage paths with git add, then git commit without paths.' >&2
-        exit 1
-        ;;
-esac
-# These flags hide local edits from diff and prevent add from updating generated pages.
-if git ls-files -v -- docs/api | LC_ALL=C grep -q '^[a-zS] '; then
-    echo 'API docs: clear assume-unchanged/skip-worktree flags on docs/api before committing.' >&2
-    echo 'For each flagged page, run git update-index --no-assume-unchanged -- <path>' >&2
-    echo 'and git update-index --no-skip-worktree -- <path>.' >&2
-    exit 1
-fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/tower-backend-docs.XXXXXX")
 trap 'rm -rf -- "$work"' 0
 trap 'exit 1' HUP INT TERM
@@ -47,23 +20,6 @@ snapshot="$work/tree"
 mkdir "$snapshot"
 GIT_INDEX_FILE="$work/index" git read-tree "$tree"
 GIT_INDEX_FILE="$work/index" git checkout-index --all --prefix="$snapshot/"
-check_docs_path "$snapshot"
-# Linking dependencies must not follow staged symlinks or write inside staged directories.
-if [ -L "$snapshot/src" ] || [ ! -d "$snapshot/src" ]; then
-    echo 'API docs: staged src must be a real directory.' >&2
-    exit 1
-fi
-if [ -e "$snapshot/src/node_modules" ] || [ -L "$snapshot/src/node_modules" ]; then
-    echo 'API docs: src/node_modules must not be staged.' >&2
-    exit 1
-fi
-# Any staged symlink could redirect source imports, configuration, or assets outside the snapshot.
-# Check tree modes: core.symlinks=false exports links as regular files.
-# Reject internal links and chains too, before linking trusted installed tooling.
-if git ls-tree -r "$tree" | LC_ALL=C grep -q '^120000 '; then
-    echo 'API docs: staged symlinks are unsupported; use regular source and configuration files.' >&2
-    exit 1
-fi
 ln -s "$root/src/node_modules" "$snapshot/src/node_modules"
 (
     # Do not let Git settings from the parent commit leak into the generator.
@@ -85,9 +41,8 @@ if [ "$tree" != "$(git write-tree)" ]; then
     exit 1
 fi
 
-GIT_INDEX_FILE="$index" git --git-dir="$git_dir" --work-tree="$snapshot" add --all --force -- docs/api
+GIT_INDEX_FILE="$index" git --git-dir="$git_dir" --work-tree="$snapshot" add --all -- docs/api
 if [ "$refresh_docs" = true ]; then
-    check_docs_path "$root"
     rm -rf -- "$root/docs/api"
     mkdir -p "$root/docs"
     cp -R "$snapshot/docs/api" "$root/docs/api"

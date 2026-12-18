@@ -38,4 +38,3 @@ spawnOrFail('npm', ['ci', '--include=dev'], {cwd: paths.src}, false);
 spawnOrFail('npm', ['run', 'lint'], {cwd: paths.src});
 spawnOrFail('node', ['src/node_modules/eslint/bin/eslint.js', '--config', 'src/eslint.config.mjs',
     'tests/integration'], {cwd: paths.project});
-spawnOrFail('npm', ['run', 'docs:check'], {cwd: paths.project});

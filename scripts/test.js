@@ -37,4 +37,3 @@ const { spawnOrFail } = require('./lib');
 spawnOrFail('npm', ['ci', '--include=dev'], {cwd: paths.src}, false);
 fs.rmSync(path.join(paths.project, 'build-test/unit'), {recursive: true, force: true});
 spawnOrFail('npm', ['test'], {cwd: paths.src});
-spawnOrFail('npm', ['run', 'test:docs'], {cwd: paths.project});

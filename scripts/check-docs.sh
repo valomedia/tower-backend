@@ -1,5 +1,6 @@
 #!/bin/sh
-# Copyright (c) 2026 valo.media GmbH
+# Copyright (c) 2026.
+# valo.media GmbH
 # All rights reserved.
 
 # Validate API docs without changing the working tree or Git index.
