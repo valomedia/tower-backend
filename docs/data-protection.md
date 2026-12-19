@@ -137,7 +137,7 @@ and administrative access controls must be covered in the deployment-specific da
 
 Authenticated assistants can create vouchers with a display name, minute amount, and validity duration.
 `POST /createVouchers` stores these terms and the creation timestamp,
-and returns the generated codes and a redemption deadline 730 days after creation.
+and returns the generated codes and a redemption deadline 4 years after creation.
 `POST /redeemVoucher` accepts a code and caller UUID without assistant authentication.
 It stores the derived caller username and a validity end calculated from redemption time,
 and resets the record's TTL to that validity end.
@@ -291,7 +291,7 @@ Policy retention periods that are not implemented in code must be set by the dep
 | Abandoned call record | DynamoDB `CallRecords`. | No automatic deletion. The table has `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`, so records remain until manually deleted or a deployment adds a retention mechanism. |
 | Answered call record | DynamoDB `CallRecords`. | No automatic deletion. Same retained table behavior as abandoned call records. The backend can store an end timestamp through `POST /endAssistance`, but the current `tower-staff` app does not call that endpoint in the normal flow. |
 | Tower UUID / username records and related call logs | DynamoDB `CommunicationUserIds`, `UserProfiles`, and `CallRecords`. | No automatic deletion. All three tables are retained on stack deletion/replacement. If a caller wants the logging identifier removed, an administrator must delete matching rows from `CommunicationUserIds` and `UserProfiles` and delete or anonymize `CallRecords` rows where `Caller` equals `user_<uuid>`. |
-| Voucher records | DynamoDB `Vouchers`. | TTL is initially 730 days after creation and is reset to the end of validity on redemption. Actual TTL deletion is asynchronous. The table is retained on stack deletion/replacement. For caller erasure, delete matching records where `Username` equals `user_<uuid>`. |
+| Voucher records | DynamoDB `Vouchers`. | TTL is initially 4 years days after creation and is reset to the end of validity on redemption. Actual TTL deletion is asynchronous. The table is retained on stack deletion/replacement. For caller erasure, delete matching records where `Username` equals `user_<uuid>`. |
 | ACS communication identity | Azure Communication Services. | ACS tokens expire, but Tower does not implement automatic ACS identity deletion or token revocation. Deletion requests require a deployment/admin procedure in Azure in addition to DynamoDB cleanup. |
 | Caller account | Not implemented. | There are currently no real caller accounts and therefore no automated account deletion flow. Account work is in flight and not part of this architecture yet. |
 | Local caller profile data | UserDefaults on iOS; AndroidX DataStore on Android. | First name and e-mail are stored locally; additional profile values may also be stored. Retained until the user edits/removes values, resets app data, deletes the app, or device/cloud backup retention removes it. Android backup may preserve it according to device/account backup behavior. |

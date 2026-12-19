@@ -46,7 +46,7 @@ Number of seconds in a fixed day, independent of time zone and daylight saving.
 
 ### VOUCHER\_REDEMPTION\_DAYS
 
-> `const` **VOUCHER\_REDEMPTION\_DAYS**: `730` = `730`
+> `const` **VOUCHER\_REDEMPTION\_DAYS**: `1460` = `1460`
 
 Number of fixed days after creation during which an unused voucher can be redeemed.
 

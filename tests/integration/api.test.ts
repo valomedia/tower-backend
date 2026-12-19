@@ -26,6 +26,7 @@ import {
 
 const assistant = 'integration.alice';
 const staff = {assistant};
+const VOUCHER_REDEMPTION_DAYS=1460
 
 // The assistance queue is global; keep scenarios serial and run against fresh launcher-owned storage.
 describe('local development stack', {concurrency: false}, () => {
@@ -193,8 +194,8 @@ describe('local development stack', {concurrency: false}, () => {
         assert.equal(codes.length, 2);
         assert.equal(new Set(codes).size, 2);
         for (const code of codes) {assert.match(code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);}
-        assert.ok(Date.parse(expiresOn) >= beforeCreation - 1000 + 730 * day);
-        assert.ok(Date.parse(expiresOn) <= Date.now() + 730 * day);
+        assert.ok(Date.parse(expiresOn) >= beforeCreation - 1000 + VOUCHER_REDEMPTION_DAYS * day);
+        assert.ok(Date.parse(expiresOn) <= Date.now() + VOUCHER_REDEMPTION_DAYS * day);
         const userId = randomUUID();
         const beforeRedemption = Date.now();
         const redeemed = await api<{name: string; minutes: number; validUntil: string}>(

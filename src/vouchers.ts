@@ -38,7 +38,7 @@ export interface VoucherType {
 export const SECONDS_PER_DAY = 86_400;
 
 /** Number of fixed days after creation during which an unused voucher can be redeemed. */
-export const VOUCHER_REDEMPTION_DAYS = 730;
+export const VOUCHER_REDEMPTION_DAYS = 1460;
 
 /**
  * Check voucher terms without consulting the advertised presets.

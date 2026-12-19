@@ -414,7 +414,6 @@ Request example:
 - `name`: display label, a nonblank string of at most 256 characters.
 - `minutes`: positive safe integer.
 - `validityDays`: positive integer of fixed 24-hour days after redemption.
-  The validity end must remain before year 10000 even if redeemed at the end of the 730-day window.
 
 Response example (`200 OK`):
 
@@ -426,7 +425,7 @@ Response example (`200 OK`):
 ```
 
 Codes contain only `A–Z` excluding `I` and `O`, and `2–9`, in `XXXX-XXXX` format.
-`expiresOn` is the shared UTC redemption deadline, 730 days after creation.
+`expiresOn` is the shared UTC redemption deadline, 4 years after creation.
 Invalid input returns `400`; missing or invalid assistant credentials return `401`.
 A new HTTP request creates a new batch, so do not blindly retry after an ambiguous network failure.
 
