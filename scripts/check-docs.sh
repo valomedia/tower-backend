@@ -10,6 +10,10 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/tower-backend-docs-check.XXXXXX")
 trap 'rm -rf -- "$work"' 0
 trap 'exit 1' HUP INT TERM
 
+cd src
+npm ci --include=dev
+cd ..
+
 npm run docs -- --out "$work/api"
 
 if ! diff -ru docs/api "$work/api"; then
