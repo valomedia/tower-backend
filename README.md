@@ -44,7 +44,7 @@ They outlive a deleted devcontainer; remove them on the host with `docker volume
 ## Tests
 
 ```sh
-npm test                 # Unit and documentation-tooling tests; no Docker or SAM needed.
+npm test                 # Unit tests; no Docker or SAM needed.
 npm run test:integration # Full local stack; same prerequisites as npm start.
 ```
 
@@ -68,50 +68,29 @@ Tests and dependency declarations are excluded.
 npm ci                              # Install root dependencies and the pre-commit hook.
 npm --prefix src ci --include=dev    # Install source and documentation tooling.
 npm run docs                        # Validate doc-comments and regenerate docs/api.
-npm run docs:check                  # Check committed pages without modifying files.
-npm run test:docs                   # Documentation validation and Git-hook regression tests.
+npm run docs:check                  # Install source dependencies and check generated pages without modifying them.
 ```
 
 Documentation generation needs no Docker, SAM, environment configuration, or cloud credentials.
-`npm run lint` also checks documentation freshness, and `npm test` includes the tooling tests.
+CI runs `npm run check` for documentation freshness, separately from lint and unit tests.
+It checks the PR merged with `main`, so regenerate the reference after incorporating changes from `main`.
 
-Document every rendered project-owned declaration and member with `/** ... */`,
-including module summaries (`@module`), parameters (`@param`), and nested properties.
-Mapped return properties also need comments;
-map over documented fields or use explicit, individually documented properties.
-Rendered constructors also need comments:
-write an explicit documented constructor, inherit a documented constructor, or hide it with `@hideconstructor`.
-Comments on handler implementations inside the factory do not document the exported destructuring bindings;
-each exported binding needs its own comment.
-Missing comments or other TypeDoc warnings fail generation and block commits.
-External SDK and standard-library declarations are not subject to this requirement.
+Document the project-owned public API with `/** ... */`,
+including module summaries (`@module`) and parameter descriptions (`@param`).
+Keep each handler's full comment on its exported destructuring binding,
+without duplicating it on the implementation inside the factory.
+TypeDoc's built-in `notDocumented` validation checks missing comments,
+and warnings fail generation and block commits.
+External SDK and standard-library declarations are excluded.
 The reference is source-only: keep TypeDoc `readme` set to `"none"` and omit `projectDocuments`.
-Configured Markdown inputs and README autodiscovery are disabled, even for staged files,
-so neither direct inputs nor recursive frontmatter children can import private files.
-TypeDoc file includes (`{@include ...}` and `{@includeCode ...}`) are rejected before expansion.
-`@document` tags are rejected before loading their targets or recursive child documents.
-Local media copying from Markdown links and images is disabled, even for staged assets.
-Links to rendered declarations and external URLs remain supported.
-Write documentation inline to avoid exposing unstaged files or local credentials.
+Write documentation inline and avoid references to private local files.
 
-The installed pre-commit hook generates from the staged source and configuration,
-and stages only the generated `docs/api` changes, including deleted pages and pages matched by ignore rules.
-Unstaged and untracked source is not included.
-The staged `src` must be a real directory, and `src/node_modules` must not be tracked;
-unsafe dependency paths block the commit before the hook links installed tooling.
-All staged symlinks are rejected, including internal links and chains,
-so source, configuration, and assets cannot resolve outside the staged snapshot.
+The installed pre-commit hook generates from the staged source and configuration
+and stages generated `docs/api` changes, including deleted pages.
 Existing unstaged or untracked documentation edits are preserved in the working tree,
 but generated pages are authoritative in the commit.
-Edit source doc-comments rather than generated Markdown,
-and stage source/configuration changes before committing.
-Path-limited commits (`git commit -- <paths>`, including `--only`) are rejected:
-use `git add <paths>` followed by `git commit` so generated pages cannot leave a staged rollback.
-`git commit -a` is supported.
-The hook also rejects `assume-unchanged` or `skip-worktree` flags on generated pages
-because those flags hide local edits and prevent generated updates from being staged.
-Clear each flag with `git update-index --no-assume-unchanged -- <path>`
-and `git update-index --no-skip-worktree -- <path>` before retrying.
+Edit source doc-comments rather than generated Markdown.
+Stage source/configuration changes with `git add <paths>`, then commit without path arguments.
 
 ## Usage
 
