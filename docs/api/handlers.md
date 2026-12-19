@@ -16,7 +16,21 @@ Dependencies and environment configuration are captured when the module is loade
 
 > **assistanceTokenHandler**: `Handler`
 
-Return a twelve-hour ACS calling token for the assistant identified by the HTTP authorizer.
+Request an access token for providing assistance.
+
+Issues an ACS token for the authenticated assistant, creating an identity if none exists.
+Unlike end-user tokens, this token has the scope to initiate calls when accepting a request.
+It lasts twelve hours because assistants typically stay online across multiple calls.
+
+#### Param
+
+**event**
+
+The event object containing the requestContext, used to associate the request with an identity.
+
+#### Returns
+
+A 200-response with the ACS user id, access token, and expiry time.
 
 ***
 
@@ -24,7 +38,15 @@ Return a twelve-hour ACS calling token for the assistant identified by the HTTP 
 
 > **authHandler**: `Handler`
 
-Validate the request's Basic authorization token and return an API Gateway invocation policy.
+Authorize the request based on Basic authentication and return an API Gateway invocation policy.
+
+The injected authenticator returns the principal or rejects unauthorized requests.
+
+#### Param
+
+**event**
+
+The event object containing the authorization token from the request.
 
 ***
 
@@ -32,7 +54,20 @@ Validate the request's Basic authorization token and return an API Gateway invoc
 
 > **awaitAssistanceHandler**: `Handler`
 
-Refresh the HTTP caller's queued assistance request and return its zero-based queue position.
+Keep an assistance request active.
+
+Updates the request's time-to-live so it is not cleaned up while the user waits.
+Requests that are not kept active are removed to avoid offering disconnected users to assistants.
+
+#### Param
+
+**event**
+
+The event containing the request body with the userId parameter needed for the request.
+
+#### Returns
+
+A 200-response with the zero-based queue position, or 404 if the request was not found.
 
 ***
 
@@ -40,7 +75,19 @@ Refresh the HTTP caller's queued assistance request and return its zero-based qu
 
 > **beginAssistanceHandler**: `Handler`
 
-Claim the oldest queued request for the authorized HTTP caller and return its meeting and user details.
+Answer an assistance request.
+
+Retrieves the oldest open request and removes it from the queue.
+
+#### Param
+
+**event**
+
+The event object containing the requestContext, used to log which assistant answered the request.
+
+#### Returns
+
+A 200-response with the meeting and request including user details, or 404 if no request is available.
 
 ***
 
@@ -48,7 +95,19 @@ Claim the oldest queued request for the authorized HTTP caller and return its me
 
 > **cancelAssistanceHandler**: `Handler`
 
-Cancel the HTTP caller's queued assistance request and record its abandonment when found.
+Cancel an assistance request and record its abandonment when found.
+
+Used by the client to clean up the request when the user hangs up while waiting.
+
+#### Param
+
+**event**
+
+The event containing the request body with the userId parameter needed for the request.
+
+#### Returns
+
+200 if the request was successfully deleted, or 404 if it was not found.
 
 ***
 
@@ -56,7 +115,17 @@ Cancel the HTTP caller's queued assistance request and record its abandonment wh
 
 > **createImageDownloadUrlHandler**: `Handler`
 
-Return a two-hour presigned image download URL for the storage key supplied in the HTTP body.
+Create a two-hour presigned image download URL for the supplied storage key.
+
+#### Param
+
+**event**
+
+The event object containing the request body with the key parameter needed for the request.
+
+#### Returns
+
+A 200-response with the signed URL and expiration timestamp.
 
 ***
 
@@ -64,7 +133,19 @@ Return a two-hour presigned image download URL for the storage key supplied in t
 
 > **createImageUploadUrlHandler**: `Handler`
 
-Return a five-minute presigned JPEG upload URL, generated storage key, and expiry over HTTP.
+Create a five-minute presigned JPEG upload URL with a random storage key.
+
+Allows the end-user app to upload an image.
+
+#### Param
+
+**\_**
+
+Unused Lambda event; this endpoint does not inspect the request.
+
+#### Returns
+
+A 200-response with the new file key, signed URL, and expiration timestamp.
 
 ***
 
@@ -72,7 +153,17 @@ Return a five-minute presigned JPEG upload URL, generated storage key, and expir
 
 > **createVouchersHandler**: `Handler`
 
-Atomically create 1–100 vouchers with HTTP-supplied terms for an authenticated assistant.
+Create an atomic batch of 1–100 vouchers for an authenticated assistant.
+
+The API authorizer protects this endpoint.
+Terms are independent of advertised presets; expiration is 1460 fixed days from creation.
+Returns codes and their shared expiresOn timestamp, or 400 for invalid terms or quantity.
+
+#### Param
+
+**event**
+
+The event containing the request body with quantity, name, minutes, and validityDays.
 
 ***
 
@@ -80,7 +171,21 @@ Atomically create 1–100 vouchers with HTTP-supplied terms for an authenticated
 
 > **endAssistanceHandler**: `Handler`
 
-End the authorized HTTP caller's open meeting and record whether the call is billable.
+End an assistance call.
+
+Records when the call ended and whether it should count towards billable usage.
+The staff app passes the meeting id returned by /beginAssistance.
+Calls are scoped to the authenticated assistant, so one assistant cannot end another's call record.
+
+#### Param
+
+**event**
+
+The event containing the request body with the meeting id and optional nonBillable flag.
+
+#### Returns
+
+A 200-response if the call was ended, or 404 if no matching open call exists.
 
 ***
 
@@ -88,7 +193,19 @@ End the authorized HTTP caller's open meeting and record whether the call is bil
 
 > **getUserHandler**: `Handler`
 
-Return a stored user over HTTP to anyone supplying its userId, without additional authentication.
+Get user profile information.
+
+No authentication is required; anyone with the userId can retrieve the profile.
+
+#### Param
+
+**event**
+
+The event containing the request body with userId parameter.
+
+#### Returns
+
+A 200-response with the user data, 404 if the user was not found, or 400 if userId is missing.
 
 ***
 
@@ -96,7 +213,13 @@ Return a stored user over HTTP to anyone supplying its userId, without additiona
 
 > **indexHandler**: `Handler`
 
-Return HTTP API metadata, advertised voucher presets, and the configured opening-hours schedule.
+Return API metadata, voucher presets, and the configured opening-hours schedule.
+
+#### Param
+
+**\_**
+
+Unused Lambda event; this endpoint does not inspect the request.
 
 ***
 
@@ -104,7 +227,19 @@ Return HTTP API metadata, advertised voucher presets, and the configured opening
 
 > **offerAssistanceHandler**: `Handler`
 
-Return the oldest unexpired assistance request over HTTP without removing it from the queue.
+Get the oldest unexpired assistance request without removing it from the queue.
+
+Allows assistants to check for an incoming request before answering it.
+
+#### Param
+
+**\_**
+
+Unused Lambda event; this endpoint does not inspect the request.
+
+#### Returns
+
+A 200-response with the assistance request, or an empty object if none is available.
 
 ***
 
@@ -112,7 +247,22 @@ Return the oldest unexpired assistance request over HTTP without removing it fro
 
 > **redeemVoucherHandler**: `Handler`
 
-Redeem an unexpired voucher once for the HTTP-supplied userId and return its terms and validity end.
+Redeem an unexpired voucher once for the caller identified by a UUID.
+
+A conditional update atomically stores the username and validity end and resets the TTL.
+Each update gets a random RedemptionAttempt ID.
+If DynamoDB saves the update but its response is lost, the AWS SDK can resend that same update.
+The condition accepts the same attempt ID again, keeping the original username, validity end and TTL.
+This only permits SDK retries within this handler invocation:
+a separate HTTP request cannot reuse the ID and returns 404 for an already redeemed voucher.
+Returns the voucher terms and validUntil, 400 for invalid input,
+or 404 for unknown, expired or already redeemed codes, including concurrent attempts.
+
+#### Param
+
+**event**
+
+The event containing the request body with the userId and canonical voucher code.
 
 ***
 
@@ -122,13 +272,43 @@ Redeem an unexpired voucher once for the HTTP-supplied userId and return its ter
 
 Register a new UUID-backed user and ACS identity from an optional HTTP profile payload.
 
+This creates an identity in Azure Communication Services under a username derived from a random UUID
+and returns that UUID to the client.
+Clients can instead generate their own UUID and use it consistently across requests;
+the other endpoints create user identifiers on demand.
+Registering ahead of time lets the identity propagate within ACS,
+which may improve first-call reliability and reduce ACS errors while establishing the call.
+
+#### Param
+
+**event**
+
+The event containing the optional request body with profile information (name, email, gender).
+
+#### Returns
+
+A 200-response with the userId of the new user or a 400-response if the email is taken.
+
 ***
 
 ### requestAssistanceHandler
 
 > **requestAssistanceHandler**: `Handler`
 
-Queue the HTTP caller's user for assistance and return an ACS join token and keepalive interval.
+Request a new assistance session.
+
+Issues an ACS join token to the requesting user, creating an identity if none exists,
+and adds that identity to the queue for an assistant to pick up.
+
+#### Param
+
+**event**
+
+The event containing the request body with the userId parameter needed for the request.
+
+#### Returns
+
+A 200-response with the ACS user id, access token, expiry time, and keepalive interval.
 
 ***
 
@@ -136,4 +316,17 @@ Queue the HTTP caller's user for assistance and return an ACS join token and kee
 
 > **updateUserHandler**: `Handler`
 
-Replace an existing user's stored profile from an HTTP payload, checking any supplied e-mail address.
+Replace an existing user's stored profile, checking any supplied email address.
+
+No authentication is required; anyone with the userId can update the profile.
+The user must already exist, and any supplied email must not be registered to another user.
+
+#### Param
+
+**event**
+
+The event containing the request body with userId and profile fields to update.
+
+#### Returns
+
+A 200-response on success, 404 if the user was not found, or 400 with validation error details.

@@ -63,37 +63,174 @@ import {
 
 // Preserve the SAM entrypoints while keeping runtime selection out of the handlers.
 export const {
-    /** Return HTTP API metadata, advertised voucher presets, and the configured opening-hours schedule. */
+    /**
+     * Return API metadata, voucher presets, and the configured opening-hours schedule.
+     *
+     * @param _ Unused Lambda event; this endpoint does not inspect the request.
+     */
     indexHandler,
-    /** Register a new UUID-backed user and ACS identity from an optional HTTP profile payload. */
+    /**
+     * Register a new UUID-backed user and ACS identity from an optional HTTP profile payload.
+     *
+     * This creates an identity in Azure Communication Services under a username derived from a random UUID
+     * and returns that UUID to the client.
+     * Clients can instead generate their own UUID and use it consistently across requests;
+     * the other endpoints create user identifiers on demand.
+     * Registering ahead of time lets the identity propagate within ACS,
+     * which may improve first-call reliability and reduce ACS errors while establishing the call.
+     *
+     * @param event The event containing the optional request body with profile information (name, email, gender).
+     *
+     * @returns A 200-response with the userId of the new user or a 400-response if the email is taken.
+     */
     registerUserHandler,
-    /** Queue the HTTP caller's user for assistance and return an ACS join token and keepalive interval. */
+    /**
+     * Request a new assistance session.
+     *
+     * Issues an ACS join token to the requesting user, creating an identity if none exists,
+     * and adds that identity to the queue for an assistant to pick up.
+     *
+     * @param event The event containing the request body with the userId parameter needed for the request.
+     *
+     * @returns A 200-response with the ACS user id, access token, expiry time, and keepalive interval.
+     */
     requestAssistanceHandler,
-    /** Refresh the HTTP caller's queued assistance request and return its zero-based queue position. */
+    /**
+     * Keep an assistance request active.
+     *
+     * Updates the request's time-to-live so it is not cleaned up while the user waits.
+     * Requests that are not kept active are removed to avoid offering disconnected users to assistants.
+     *
+     * @param event The event containing the request body with the userId parameter needed for the request.
+     *
+     * @returns A 200-response with the zero-based queue position, or 404 if the request was not found.
+     */
     awaitAssistanceHandler,
-    /** Cancel the HTTP caller's queued assistance request and record its abandonment when found. */
+    /**
+     * Cancel an assistance request and record its abandonment when found.
+     *
+     * Used by the client to clean up the request when the user hangs up while waiting.
+     *
+     * @param event The event containing the request body with the userId parameter needed for the request.
+     *
+     * @returns 200 if the request was successfully deleted, or 404 if it was not found.
+     */
     cancelAssistanceHandler,
-    /** Return a twelve-hour ACS calling token for the assistant identified by the HTTP authorizer. */
+    /**
+     * Request an access token for providing assistance.
+     *
+     * Issues an ACS token for the authenticated assistant, creating an identity if none exists.
+     * Unlike end-user tokens, this token has the scope to initiate calls when accepting a request.
+     * It lasts twelve hours because assistants typically stay online across multiple calls.
+     *
+     * @param event The event object containing the requestContext, used to associate the request with an identity.
+     *
+     * @returns A 200-response with the ACS user id, access token, and expiry time.
+     */
     assistanceTokenHandler,
-    /** Return the oldest unexpired assistance request over HTTP without removing it from the queue. */
+    /**
+     * Get the oldest unexpired assistance request without removing it from the queue.
+     *
+     * Allows assistants to check for an incoming request before answering it.
+     *
+     * @param _ Unused Lambda event; this endpoint does not inspect the request.
+     *
+     * @returns A 200-response with the assistance request, or an empty object if none is available.
+     */
     offerAssistanceHandler,
-    /** Claim the oldest queued request for the authorized HTTP caller and return its meeting and user details. */
+    /**
+     * Answer an assistance request.
+     *
+     * Retrieves the oldest open request and removes it from the queue.
+     *
+     * @param event The event object containing the requestContext, used to log which assistant answered the request.
+     *
+     * @returns A 200-response with the meeting and request including user details, or 404 if no request is available.
+     */
     beginAssistanceHandler,
-    /** End the authorized HTTP caller's open meeting and record whether the call is billable. */
+    /**
+     * End an assistance call.
+     *
+     * Records when the call ended and whether it should count towards billable usage.
+     * The staff app passes the meeting id returned by /beginAssistance.
+     * Calls are scoped to the authenticated assistant, so one assistant cannot end another's call record.
+     *
+     * @param event The event containing the request body with the meeting id and optional nonBillable flag.
+     *
+     * @returns A 200-response if the call was ended, or 404 if no matching open call exists.
+     */
     endAssistanceHandler,
-    /** Return a five-minute presigned JPEG upload URL, generated storage key, and expiry over HTTP. */
+    /**
+     * Create a five-minute presigned JPEG upload URL with a random storage key.
+     *
+     * Allows the end-user app to upload an image.
+     *
+     * @param _ Unused Lambda event; this endpoint does not inspect the request.
+     *
+     * @returns A 200-response with the new file key, signed URL, and expiration timestamp.
+     */
     createImageUploadUrlHandler,
-    /** Return a two-hour presigned image download URL for the storage key supplied in the HTTP body. */
+    /**
+     * Create a two-hour presigned image download URL for the supplied storage key.
+     *
+     * @param event The event object containing the request body with the key parameter needed for the request.
+     *
+     * @returns A 200-response with the signed URL and expiration timestamp.
+     */
     createImageDownloadUrlHandler,
-    /** Validate the request's Basic authorization token and return an API Gateway invocation policy. */
+    /**
+     * Authorize the request based on Basic authentication and return an API Gateway invocation policy.
+     *
+     * The injected authenticator returns the principal or rejects unauthorized requests.
+     *
+     * @param event The event object containing the authorization token from the request.
+     */
     authHandler,
-    /** Return a stored user over HTTP to anyone supplying its userId, without additional authentication. */
+    /**
+     * Get user profile information.
+     *
+     * No authentication is required; anyone with the userId can retrieve the profile.
+     *
+     * @param event The event containing the request body with userId parameter.
+     *
+     * @returns A 200-response with the user data, 404 if the user was not found, or 400 if userId is missing.
+     */
     getUserHandler,
-    /** Replace an existing user's stored profile from an HTTP payload, checking any supplied e-mail address. */
+    /**
+     * Replace an existing user's stored profile, checking any supplied email address.
+     *
+     * No authentication is required; anyone with the userId can update the profile.
+     * The user must already exist, and any supplied email must not be registered to another user.
+     *
+     * @param event The event containing the request body with userId and profile fields to update.
+     *
+     * @returns A 200-response on success, 404 if the user was not found, or 400 with validation error details.
+     */
     updateUserHandler,
-    /** Atomically create 1–100 vouchers with HTTP-supplied terms for an authenticated assistant. */
+    /**
+     * Create an atomic batch of 1–100 vouchers for an authenticated assistant.
+     *
+     * The API authorizer protects this endpoint.
+     * Terms are independent of advertised presets; expiration is 1460 fixed days from creation.
+     * Returns codes and their shared expiresOn timestamp, or 400 for invalid terms or quantity.
+     *
+     * @param event The event containing the request body with quantity, name, minutes, and validityDays.
+     */
     createVouchersHandler,
-    /** Redeem an unexpired voucher once for the HTTP-supplied userId and return its terms and validity end. */
+    /**
+     * Redeem an unexpired voucher once for the caller identified by a UUID.
+     *
+     * A conditional update atomically stores the username and validity end and resets the TTL.
+     * Each update gets a random RedemptionAttempt ID.
+     * If DynamoDB saves the update but its response is lost, the AWS SDK can resend that same update.
+     * The condition accepts the same attempt ID again, keeping the original username, validity end and TTL.
+     * This only permits SDK retries within this handler invocation:
+     * a separate HTTP request cannot reuse the ID and returns 404 for an already redeemed voucher.
+     * Returns the voucher terms and validUntil, 400 for invalid input,
+     * or 404 for unknown, expired or already redeemed codes, including concurrent attempts.
+     *
+     * @param event The event containing the request body with the userId and canonical voucher code.
+     */
     redeemVoucherHandler
 } = (({
     ddb, s3, communicationIdentityClient, authenticate, sendEmailConfirmation
@@ -162,11 +299,6 @@ export const {
      */
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Return API metadata, voucher presets, and the configured opening-hours schedule.
-     *
-     * @param _ Unused Lambda event; this endpoint does not inspect the request.
-     */
     const indexHandler: Handler = async (_) => {
         const now = new Date();
         const dates = Array(NUMBER_OF_DAYS_OF_OPENING_HOURS_RETURNED_BY_INDEX_ENDPOINT)
@@ -211,15 +343,6 @@ export const {
         );
     };
 
-    /**
-     * Create an atomic batch of 1–100 vouchers for an authenticated assistant.
-     *
-     * The API authorizer protects this endpoint.
-     * Terms are independent of advertised presets; expiration is 4 years from creation.
-     * Returns codes and their shared expiresOn timestamp, or 400 for invalid terms or quantity.
-     *
-     * @param event The event containing the request body with quantity, name, minutes, and validityDays.
-     */
     const createVouchersHandler: Handler = async (event) => {
         const body = request(event);
         const quantity = body?.quantity;
@@ -264,20 +387,6 @@ export const {
         throw new Error('Unable to allocate unique voucher codes');
     };
 
-    /**
-     * Redeem an unexpired voucher once for the caller identified by a UUID.
-     *
-     * A conditional update atomically stores the username and validity end and resets the TTL.
-     * Each update gets a random RedemptionAttempt ID.
-     * If DynamoDB saves the update but its response is lost, the AWS SDK can resend that same update.
-     * The condition accepts the same attempt ID again, keeping the original username, validity end and TTL.
-     * This only permits SDK retries within this handler invocation:
-     * a separate HTTP request cannot reuse the ID and returns 404 for an already redeemed voucher.
-     * Returns the voucher terms and validUntil, 400 for invalid input,
-     * or 404 for unknown, expired or already redeemed codes, including concurrent attempts.
-     *
-     * @param event The event containing the request body with the userId and canonical voucher code.
-     */
     const redeemVoucherHandler: Handler = async (event) => {
         const body = request(event);
         if (!isUUID(body?.userId) || !isVoucherCode(body?.code)) {
@@ -321,22 +430,6 @@ export const {
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Register for an identity.
-     *
-     * This will create a new identity in Azure Communication Services and file it under a username derived from a randomly
-     * generated UUID. This UUID is then returned to the client. It isn't technically necessary for the client to ever
-     * hit this endpoint, since the other endpoints will create the necessary user identifiers on the fly, if they don't
-     * exist yet. The client can just generate its own random UUID and make its requests with that, and as long as the
-     * supplied UUID is the same in every request, everything will still work. The advantage of calling this endpoint is
-     * that the ACS user is created ahead of time, giving the identity time to propagate within ACS. This may or may not
-     * make the first call slightly more reliable and help to reduce 500-errors from within ACS encountered while
-     * establishing the call.
-     *
-     * @param event The event containing the optional request body with profile information (name, email, gender).
-     *
-     * @returns A 200-response with the userId of the new user or a 400-response if the email is taken.
-     */
     const registerUserHandler: Handler = async (event) => {
         const body = request(event);
         const userId = randomUUID();
@@ -367,17 +460,6 @@ export const {
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Request a new assistance session.
-     *
-     * This will issue an access token for Azure Communication Services to the user that made the request (creating an
-     * identity for the user if none exists yet). It will then add the user's identity to the queue to be picked up by an
-     * assistant.
-     *
-     * @param event The event containing the request body with the userId parameter needed for the request.
-     *
-     * @return A 200-response with the ACS user id, access token and expiry time for the user requesting assistance.
-     */
     const requestAssistanceHandler: Handler = async (event) => {
         const userId = request(event)?.userId;
         if (!isUUID(userId)) {
@@ -399,17 +481,6 @@ export const {
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Keep assistance request active.
-     *
-     * This will update the time-to-live on the assistance request of the user. Any assistance requests that are not
-     * kept active through this endpoint will be cleaned up, to reduce the number of times assistants will answer a
-     * request just to find the user has lost the connection while waiting.
-     *
-     * @param event The event containing the request body with the userId parameter needed for the request.
-     *
-     * @return 200 if the assistance request was successfully updated, 404 if the assistance request was not found.
-     */
     const awaitAssistanceHandler: Handler = async (event) => {
         const userId = request(event)?.userId;
         if (!isUUID(userId)) {
@@ -427,16 +498,6 @@ export const {
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Remove assistance request.
-     *
-     * This will delete the assistance request of the user. It is used by the client to clean up the assistance request
-     * when the user hangs up while waiting.
-     *
-     * @param event The event containing the request body with the userId parameter needed for the request.
-     *
-     * @return 200 if the assistance request was successfully deleted, 404 if the assistance request was not found.
-     */
     const cancelAssistanceHandler: Handler = async (event) => {
         const userId = request(event)?.userId;
         if (!isUUID(userId)) {
@@ -453,19 +514,6 @@ export const {
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Request an access token for providing assistance.
-     *
-     * This will issue an access token for azure communication services for the user that made the request (creating an
-     * identity for the user, if none exists yet). Unlike the tokens issued to end users, this token will have the
-     * necessary scope to make calls (since technically the calls are initiated by the assistant when accepting the
-     * request). The token will also have a much longer life-time of 12 hours, since the assistants will typically be
-     * online for long stretches of time, unlike the users, which only make one call at a time.
-     *
-     * @param event The event object containing the requestContext, used to associate the request with an identity.
-     *
-     * @return A 200-response with the ACS user id, access token and expiry time.
-     */
     const assistanceTokenHandler: Handler = async (event) => {
         const username = event.requestContext.authorizer.principalId;
         const userToken = await getUserToken(
@@ -476,31 +524,12 @@ export const {
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Get the oldest unanswered assistance request, if any.
-     *
-     * This allows for checking if there is an assistance request to be answered, so the incoming request can be shown
-     * to the assistants.
-     *
-     * @param _ Unused Lambda event; this endpoint does not inspect the request.
-     *
-     * @return A 200-response with the assistance request, if any, a 200-response with an empty object otherwise.
-     */
     const offerAssistanceHandler: Handler = async (_) => {
         const assistanceRequest = (await getAssistanceRequest());
         return response(200, 'application/json', JSON.stringify({assistanceRequest}));
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Answer an assistance request.
-     *
-     * This will retrieve the details for the oldest open assistance request and remove it from the queue.
-     *
-     * @param event The event object containing the requestContext, used to log which assistant answered the request.
-     *
-     * @return A 200-response with the assistance request, or 404 if no assistance request is available anymore.
-     */
     const beginAssistanceHandler: Handler = async (event) => {
         const assistant = event.requestContext.authorizer.principalId;
 
@@ -517,17 +546,6 @@ export const {
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * End an assistance call.
-     *
-     * This records when an answered assistance call ended and whether the call should count towards billable usage.
-     * The staff app passes the meeting id returned by /beginAssistance. Calls are scoped to the authenticated assistant,
-     * so one assistant cannot end another assistant's call record.
-     *
-     * @param event The event containing the request body with the meeting id and optional nonBillable flag.
-     *
-     * @return A 200-response if the call was ended, 404 if no matching open call exists.
-     */
     const endAssistanceHandler: Handler = async (event) => {
         const assistant = event.requestContext.authorizer.principalId;
         const body = request(event);
@@ -548,15 +566,6 @@ export const {
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Create a time-limited file-upload url.
-     *
-     * This will create a signed url with a random key, allowing the end-user app to upload an image.
-     *
-     * @param _ Unused Lambda event; this endpoint does not inspect the request.
-     *
-     * @return A 200-response with the new file key, the signed url and its expiration timestamp.
-     */
     const createImageUploadUrlHandler: Handler = async (_) => {
         const randomId = Math.floor(Math.random() * 10 ** UPLOAD_KEY_ID_LENGTH);
         const key = `${randomId.toString().padStart(8, "0")}.jpeg`;
@@ -574,15 +583,6 @@ export const {
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Create a time-limited file-download url.
-     *
-     * This will create a signed url for downloading the image with a given key.
-     *
-     * @param event The event object containing the request body with the key parameter needed for the request.
-     *
-     * @return A 200-response with the signed url and its expiration timestamp.
-     */
     const createImageDownloadUrlHandler: Handler = async (event) => {
         const key = request(event)?.key;
         const expiresOn = (new Date(Date.now() + SIGNED_DOWNLOAD_URL_EXPIRATION_SECONDS * 1000)).toISOString();
@@ -602,27 +602,10 @@ export const {
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Authorize the request based on Basic authentication.
-     *
-     * The injected authenticator returns the principal or rejects unauthorized requests.
-     *
-     * @param event     The event object containing the authorization token from the request.
-     */
     const authHandler: Handler = async (event: APIGatewayTokenAuthorizerEvent): Promise<APIGatewayAuthorizerResult> =>
         generatePolicy(await authenticate(event.authorizationToken), 'Allow');
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Get user profile information.
-     *
-     * This endpoint retrieves an existing user's profile. For now, no authentication is required -
-     * anyone with the userId can retrieve the profile.
-     *
-     * @param event The event containing the request body with userId parameter.
-     *
-     * @return A 200-response with the user data on success, 404-response if user not found, or 400-response if userId is missing.
-     */
     const getUserHandler: Handler = async (event) => {
         const userId = request(event)?.userId;
         if (!userId) {
@@ -638,19 +621,6 @@ export const {
     };
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Update user profile information.
-     *
-     * This endpoint allows updating an existing user's profile. For now, no authentication is required -
-     * anyone with the userId can update the profile.
-     *
-     * The user must already exist (registered via registerUser endpoint). If an email is provided, it must not
-     * be already registered by another user.
-     *
-     * @param event The event containing the request body with userId and profile fields to update.
-     *
-     * @return A 200-response on success, 404-response if user not found, or 400-response with error details if validation fails.
-     */
     const updateUserHandler: Handler = async (event) => {
         const body = request(event);
         const userId = body?.userId;
