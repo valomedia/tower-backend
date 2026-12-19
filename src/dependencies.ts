@@ -16,6 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/**
+ * Runtime-selected cloud or local services used by the Lambda handlers.
+ *
+ * @module
+ */
+
 import {DynamoDBClient} from '@aws-sdk/client-dynamodb';
 import {S3Client} from '@aws-sdk/client-s3';
 import {SendEmailCommand, SESv2Client} from '@aws-sdk/client-sesv2';
@@ -24,15 +30,42 @@ import {AzureKeyCredential} from '@azure/core-auth';
 import https from 'node:https';
 import {createLocalDependencies, isLocal} from './local';
 
+/** Storage, communication identity, authentication, and e-mail services used by the handlers. */
 export type HandlerDependencies = {
+    /** DynamoDB command sender for profiles, identities, requests, calls, and vouchers. */
     ddb: Pick<DynamoDBClient, 'send'>;
+    /** S3 client used to presign image upload and download URLs. */
     s3: S3Client;
+    /** ACS operations used to create user identities and issue scoped access tokens. */
     communicationIdentityClient: Pick<CommunicationIdentityClient, 'createUser' | 'getToken'>;
+    /**
+     * Resolve the assistant principal or reject an unauthorized request.
+     *
+     * @param token Complete Basic authorization header supplied by the request.
+     * @returns The username to use as the authorizer's principal ID.
+     */
     authenticate: (token: string) => Promise<string>;
+    /**
+     * Notify an address that it has been linked to a Tower profile.
+     *
+     * Local mode sends nothing; cloud mode skips sending when MAIL_FROM_ADDRESS is unset.
+     * Configured mail delivery failures reject the promise.
+     *
+     * @param recipient E-mail address linked to the profile.
+     * @returns Completion of the notification attempt or the intentional no-op.
+     */
     sendEmailConfirmation: (recipient: string) => Promise<void>;
 };
 
-// Select the environment once, before constructing any cloud clients.
+/**
+ * Create local mocks under SAM Local, or real AWS and ACS clients otherwise.
+ *
+ * Selects the environment before constructing clients.
+ * Cloud authentication forwards the authorization header to AUTH_URL in a HEAD request
+ * and accepts only HTTP 200; confirmation e-mails use SES when MAIL_FROM_ADDRESS is set.
+ *
+ * @returns A new set of handler dependencies configured from the process environment.
+ */
 export const createDependencies = (): HandlerDependencies => {
     if (isLocal()) {return createLocalDependencies();}
 

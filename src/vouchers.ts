@@ -16,6 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/**
+ * Voucher terms, configuration parsing, redemption lifetimes, and canonical code generation.
+ *
+ * @module
+ */
+
 import {randomInt} from 'node:crypto';
 
 /** A display preset or an assistant-supplied voucher's immutable terms. */
@@ -34,7 +40,15 @@ export const SECONDS_PER_DAY = 86_400;
 /** Number of fixed days after creation during which an unused voucher can be redeemed. */
 export const VOUCHER_REDEMPTION_DAYS = 1460;
 
-/** Check voucher terms without consulting the advertised presets. */
+/**
+ * Check voucher terms without consulting the advertised presets.
+ *
+ * Requires a nonblank name of at most 256 characters and positive safe integers for minutes and validityDays.
+ * The latest validity end, including the redemption window, must remain before year 10000.
+ *
+ * @param value Untrusted value to check for the required voucher terms.
+ * @returns Whether the value satisfies the voucher-term constraints.
+ */
 export const isVoucherType = (value: unknown): value is VoucherType => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {return false;}
     const {name, minutes, validityDays} = value as VoucherType;
@@ -45,20 +59,37 @@ export const isVoucherType = (value: unknown): value is VoucherType => {
         && Date.now() + (validityDays + VOUCHER_REDEMPTION_DAYS) * SECONDS_PER_DAY * 1000 < Date.UTC(10000, 0, 1);
 };
 
-/** Parse trusted NAME_20m_30d configuration verbatim; unset or empty values advertise no presets. */
+/**
+ * Parse trusted NAME_20m_30d configuration verbatim; unset or empty values advertise no presets.
+ *
+ * Entries are comma-separated, names are not trimmed, and this does not apply the isVoucherType constraints.
+ *
+ * @param value VOUCHER_TYPES configuration containing name, minutes, and validity-days presets.
+ * @returns The advertised presets in configuration order, or an empty list when unset or empty.
+ * @throws If any entry fails to match the expected NAME_minutesm_validityDaysd syntax.
+ */
 export const parseVoucherTypes = (value: string | undefined): VoucherType[] =>
     value ? value.split(',').map(entry => {
         const [, name, minutes, validityDays] = /^([^"',]+)_([1-9]\d*)m_([1-9]\d*)d$/.exec(entry)!;
         return {name, minutes: Number(minutes), validityDays: Number(validityDays)};
     }) : [];
 
-/** Generate a cryptographically random code; persistence must still enforce uniqueness. */
+/**
+ * Generate a cryptographically random code; persistence must still enforce uniqueness.
+ *
+ * @returns Eight uppercase letters or digits, excluding I, O, 0, and 1, formatted as XXXX-XXXX.
+ */
 export const generateVoucherCode = (): string => {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const characters = Array.from({length: 8}, () => alphabet[randomInt(alphabet.length)]).join('');
     return `${characters.slice(0, 4)}-${characters.slice(4)}`;
 };
 
-/** Accept only complete, canonical voucher codes, excluding ambiguous I, O, 0 and 1. */
+/**
+ * Accept only complete, canonical voucher codes, excluding ambiguous I, O, 0 and 1.
+ *
+ * @param value Untrusted value to check without trimming or case conversion.
+ * @returns Whether the value is a code in the uppercase XXXX-XXXX format.
+ */
 export const isVoucherCode = (value: unknown): value is string =>
     typeof value === 'string' && value.length === 9 && /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(value);

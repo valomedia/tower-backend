@@ -44,7 +44,7 @@ They outlive a deleted devcontainer; remove them on the host with `docker volume
 ## Tests
 
 ```sh
-npm test                 # Fast unit tests; no Docker or SAM needed.
+npm test                 # Unit tests; no Docker or SAM needed.
 npm run test:integration # Full local stack; same prerequisites as npm start.
 ```
 
@@ -56,6 +56,41 @@ and stops it and removes its disposable storage afterward, even when tests fail.
 Stop any existing local server first; the fixed ports and Docker network cannot be shared.
 ACS and email remain mocked, just as with `npm start`; no cloud credentials are needed.
 Both suites run in CI.
+
+## Generated API reference
+
+The [TypeScript API reference](docs/api/README.md) is generated from production modules in `src/`
+using TypeDoc and `typedoc-plugin-markdown`.
+It complements the [HTTP endpoint reference](#api) below.
+Tests and dependency declarations are excluded.
+
+```sh
+npm ci                              # Install root dependencies and the pre-commit hook.
+npm --prefix src ci --include=dev    # Install source and documentation tooling.
+npm run docs                        # Validate doc-comments and regenerate docs/api.
+npm run docs:check                  # Install source dependencies and check generated pages without modifying them.
+```
+
+Documentation generation needs no Docker, SAM, environment configuration, or cloud credentials.
+CI runs `npm run check` for documentation freshness, separately from lint and unit tests.
+It checks the PR merged with `main`, so regenerate the reference after incorporating changes from `main`.
+
+Document the project-owned public API with `/** ... */`,
+including module summaries (`@module`) and parameter descriptions (`@param`).
+Keep each handler's full comment on its exported destructuring binding,
+without duplicating it on the implementation inside the factory.
+TypeDoc's built-in `notDocumented` validation checks missing comments,
+and warnings fail generation and block commits.
+External SDK and standard-library declarations are excluded.
+The reference is source-only: keep TypeDoc `readme` set to `"none"` and omit `projectDocuments`.
+Write documentation inline and avoid references to private local files.
+
+The installed pre-commit hook generates from the staged source and configuration
+and stages generated `docs/api` changes, including deleted pages.
+Existing unstaged or untracked documentation edits are preserved in the working tree,
+but generated pages are authoritative in the commit.
+Edit source doc-comments rather than generated Markdown.
+Stage source/configuration changes with `git add <paths>`, then commit without path arguments.
 
 ## Usage
 
