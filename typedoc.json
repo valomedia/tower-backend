@@ -1,0 +1,18 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": ["src"],
+  "entryPointStrategy": "expand",
+  "exclude": ["**/node_modules/**", "**/*.test.*", "**/*.spec.*"],
+  "tsconfig": "tsconfig.docs.json",
+  "plugin": ["typedoc-plugin-markdown"],
+  "router": "module",
+  "out": "docs/api",
+  "readme": "none",
+  "disableSources": true,
+  "excludeExternals": true,
+  "packagesRequiringDocumentation": ["tower-backend-lambda"],
+  "validation": {
+    "notDocumented": true
+  },
+  "treatWarningsAsErrors": true
+}

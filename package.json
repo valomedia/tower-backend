@@ -3,10 +3,14 @@
   "version": "1.5.4",
   "description": "AWS SAM backend for Tower",
   "scripts": {
+    "prepare": "test ! -e .git || git config core.hooksPath .githooks",
+    "docs": "node src/node_modules/typedoc/bin/typedoc",
+    "docs:check": "sh scripts/check-docs.sh",
     "build": "node scripts/build.js",
     "start": "node scripts/local.js",
     "deploy": "node scripts/deploy.js",
     "clean": "node scripts/clean.js",
+    "check": "npm run docs:check",
     "lint": "node scripts/lint.js",
     "test": "node scripts/test.js",
     "test:integration": "node scripts/test-integration.js"
