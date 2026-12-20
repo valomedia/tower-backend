@@ -16,6 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/**
+ * Local storage clients, mock ACS tokens, and syntax-only Basic authentication for SAM Local.
+ *
+ * @module
+ */
+
 import type {CommunicationIdentityClient} from '@azure/communication-identity';
 import {DynamoDBClient} from '@aws-sdk/client-dynamodb';
 import {S3Client} from '@aws-sdk/client-s3';
@@ -75,6 +81,8 @@ export const createLocalDependencies = (): HandlerDependencies => {
  * JWT-shaped fixtures carry realistic identity/expiry fields but invalid signatures;
  * they can be decoded by clients, never used to authorize real calls or media sessions.
  * Instantiate only in local mode.
+ *
+ * @returns ACS-compatible createUser and getToken methods producing local-only fixtures.
  */
 export const createLocalIdentityClient = (): Pick<CommunicationIdentityClient, 'createUser' | 'getToken'> => ({
     async createUser() {
@@ -106,6 +114,9 @@ export const createLocalIdentityClient = (): Pick<CommunicationIdentityClient, '
  * This validates syntax, not passwords, and must never authorize production requests.
  * Invalid tokens return undefined; an empty username maps to local-assistant.
  * Padded and unpadded canonical Base64 are accepted, but control characters are not.
+ *
+ * @param token Complete Basic authorization header to validate syntactically.
+ * @returns The decoded username, local-assistant for an empty username, or undefined for invalid syntax.
  */
 export const getLocalPrincipalId = (token: unknown): string | undefined => {
     if (typeof token !== 'string') {return undefined;}
