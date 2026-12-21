@@ -26,14 +26,34 @@ import {parseVoucherTypes} from './vouchers';
 
 const project = resolve(process.cwd(), '..');
 const yaml = createRequire(resolve(project, 'package.json'))('js-yaml');
-const schema = yaml.DEFAULT_SCHEMA.extend(['scalar', 'sequence', 'mapping'].map(kind =>
-    new yaml.Type('!', {kind, multi: true, construct: (value: unknown, tag: string) => {
-        const name = tag.slice(1);
-        return {[name === 'Ref' ? name : `Fn::${name}`]:
-            name === 'GetAtt' && typeof value === 'string' ? value.split('.') : value};
-    }})));
+const tags = new WeakMap<object, string>();
+const carrier = <T extends object>(value: T, tag: string): T => {tags.set(value, tag); return value;};
+const intrinsic = (value: unknown, tag: string) => {
+    const name = tag.slice(1);
+    return {[name === 'Ref' ? name : `Fn::${name}`]:
+        name === 'GetAtt' && typeof value === 'string' ? value.split('.') : value};
+};
+const schema = yaml.CORE_SCHEMA.withTags(yaml.mergeTag, yaml.timestampTag, yaml.binaryTag,
+    {...yaml.strTag, tagName: '!', matchByTagPrefix: true, identify: () => false,
+        resolve: (value: string, _explicit: boolean, tag: string) => intrinsic(value, tag)},
+    yaml.defineSequenceTag('!', {...yaml.seqTag, matchByTagPrefix: true, identify: () => false,
+        create: (tag: string) => carrier([], tag), finalize: (value: unknown[]) => intrinsic(value, tags.get(value)!)}),
+    yaml.defineMappingTag('!', {...yaml.mapTag, matchByTagPrefix: true, identify: () => false,
+        create: (tag: string) => carrier({}, tag), finalize: (value: object) => intrinsic(value, tags.get(value)!)}));
 const template = yaml.load(readFileSync(resolve(project, 'template.yaml'), 'utf8'), {schema});
 const deploySource = readFileSync(resolve(project, 'scripts/deploy.js'), 'utf8');
+
+test('CloudFormation intrinsics preserve scalar, sequence and mapping values', () => {
+    assert.deepEqual(yaml.load('scalar: !GetAtt Vouchers.Arn\n' +
+        'sequence: !Sub ["${Name}", {Name: !Ref Vouchers}]\n' +
+        'mapping: !Sub {Name: !Ref Vouchers}\n' +
+        'attribute: N\n', {schema}), {
+        scalar: {'Fn::GetAtt': ['Vouchers', 'Arn']},
+        sequence: {'Fn::Sub': ['${Name}', {Name: {Ref: 'Vouchers'}}]},
+        mapping: {'Fn::Sub': {Name: {Ref: 'Vouchers'}}},
+        attribute: 'N'
+    });
+});
 
 test('Vouchers has the code key, typed lookup indexes and enabled TTL', () => {
     const resource = template.Resources.Vouchers;
