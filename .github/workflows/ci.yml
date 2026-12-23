@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   ci:
-    uses: valomedia/github-workflows/.github/workflows/node-npm-ci.yml@297158e1b44697623210ff27e71dfebbb2e2ec78 # v3.0.0
+    uses: valomedia/github-workflows/.github/workflows/node-npm-ci.yml@8b4422eb6b4ab2c287607ef6a008867454a8e271 # v3.0.1
     with:
       check-command: npm run check
       integration-install-command: |
