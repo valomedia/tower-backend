@@ -12,7 +12,7 @@
     "ghcr.io/devcontainers/features/aws-cli:1": {},
     "ghcr.io/devcontainers/features/docker-in-docker:4": {},
     "ghcr.io/devcontainers/features/node:2": {
-      "version": "24"
+      "version": "26"
     }
   },
   "forwardPorts": [3002, 4569],
