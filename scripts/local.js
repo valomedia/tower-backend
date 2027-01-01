@@ -114,8 +114,10 @@ function run(command, args, {signal, inherit = false, ...options} = {}) {
  * @returns One CreateTable input for each AWS::DynamoDB::Table resource.
  */
 function tableDefinitions(source) {
-    const schema = yaml.DEFAULT_SCHEMA.extend(['scalar', 'sequence', 'mapping'].map(kind =>
-        new yaml.Type('!', {kind, multi: true, construct: value => value})));
+    const schema = yaml.CORE_SCHEMA.withTags(yaml.mergeTag, yaml.timestampTag, yaml.binaryTag,
+        {...yaml.strTag, tagName: '!', matchByTagPrefix: true, identify: () => false},
+        {...yaml.seqTag, tagName: '!', matchByTagPrefix: true, identify: () => false},
+        {...yaml.mapTag, tagName: '!', matchByTagPrefix: true, identify: () => false});
     const keys = ['AttributeDefinitions', 'KeySchema', 'BillingMode', 'GlobalSecondaryIndexes',
         'LocalSecondaryIndexes', 'ProvisionedThroughput'];
     return Object.entries(yaml.load(source, {schema}).Resources)
