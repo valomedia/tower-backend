@@ -9,7 +9,7 @@ ENV PIPX_BIN_DIR=/usr/local/bin \
     PIPX_HOME=/opt/pipx
 
 # renovate: datasource=pypi depName=aws-sam-cli versioning=pep440
-ARG AWS_SAM_CLI_VERSION=1.175.0
+ARG AWS_SAM_CLI_VERSION=1.176.0
 
 RUN set -eux; \
     apt-get update; \
@@ -17,7 +17,3 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     pipx install "aws-sam-cli==${AWS_SAM_CLI_VERSION}"; \
     sam --version
-
-# Copy the host's AWS config.
-# The `aws` build context is the host's `~/.aws`, see devcontainer.json.
-COPY --from=aws --chown=vscode:vscode config /home/vscode/.aws/config

@@ -2,15 +2,14 @@
   "name": "${containerWorkspaceFolderBasename}",
   "build": {
     "dockerfile": "../Dockerfile",
-    "context": "../..",
-    "options": [
-      "--build-context=aws=${localEnv:HOME}${localEnv:USERPROFILE}/.aws"
-    ]
+    "context": "../.."
   },
   "remoteUser": "vscode",
   "features": {
     "ghcr.io/devcontainers/features/aws-cli:1": {},
-    "ghcr.io/devcontainers/features/docker-in-docker:4": {},
+    "ghcr.io/devcontainers/features/docker-in-docker:4": {
+      "moby": false
+    },
     "ghcr.io/devcontainers/features/node:2": {
       "version": "24"
     }
