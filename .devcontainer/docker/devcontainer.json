@@ -2,10 +2,7 @@
   "name": "${containerWorkspaceFolderBasename}",
   "build": {
     "dockerfile": "../Dockerfile",
-    "context": "../..",
-    "options": [
-      "--build-context=aws=${localEnv:HOME}${localEnv:USERPROFILE}/.aws"
-    ]
+    "context": "../.."
   },
   "remoteUser": "vscode",
   "features": {
